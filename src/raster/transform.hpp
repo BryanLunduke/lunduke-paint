@@ -24,8 +24,23 @@ void scale_nearest(const std::uint8_t* src, int src_w, int src_h, int src_stride
 void scale_bilinear(const std::uint8_t* src, int src_w, int src_h, int src_stride,
                     std::uint8_t* dest, int dest_w, int dest_h, int dest_stride);
 
+// Where the old canvas lands in the new one when the canvas is resized.
+enum class CanvasAnchor {
+  TopLeft,
+  Center,
+};
+
+// Offset of the old top-left corner inside the new canvas. Center uses
+// (new - old) / 2 on each axis, truncated toward zero, so an odd difference
+// leaves the extra pixel on the right or bottom.
+int canvas_anchor_offset(int old_size, int new_size, CanvasAnchor anchor);
+
+// The source is placed with its top-left corner at (offset_x, offset_y).
+// New pixels outside the source are filled with fill. Offsets of 0 keep the
+// top-left behavior.
 void resize_canvas(const std::uint8_t* src, int src_w, int src_h, int src_stride,
-                   std::uint8_t* dest, int dest_w, int dest_h, int dest_stride, Color fill);
+                   std::uint8_t* dest, int dest_w, int dest_h, int dest_stride, Color fill,
+                   int offset_x = 0, int offset_y = 0);
 
 void crop_rect(const std::uint8_t* src, int src_w, int src_h, int src_stride, Rect rect,
                std::uint8_t* dest, int dest_stride);
@@ -61,7 +76,7 @@ PlacedPixels place_crop(const std::uint8_t* src, int src_w, int src_h, int src_s
                         Rect crop);
 PlacedPixels place_resize_canvas(const std::uint8_t* src, int src_w, int src_h, int src_stride,
                                  int ox, int oy, int canvas_w, int canvas_h, int new_w, int new_h,
-                                 Color fill);
+                                 Color fill, CanvasAnchor anchor = CanvasAnchor::TopLeft);
 
 // Nearest-neighbor image plus an optional coverage grid (empty means solid).
 struct SampledPixels {

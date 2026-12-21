@@ -2,6 +2,7 @@
 #ifndef LUNDUKEPAINT_UI_DIALOGS_IMAGE_HPP
 #define LUNDUKEPAINT_UI_DIALOGS_IMAGE_HPP
 
+#include "raster/transform.hpp"
 #include "raster/types.hpp"
 
 #include <gtkmm/checkbutton.h>
@@ -20,6 +21,7 @@ public:
   int image_width() const;
   int image_height() const;
   Color fill_color(Color background) const;
+  CanvasAnchor anchor() const;
   bool oversized() const;
 
 private:
@@ -27,6 +29,8 @@ private:
   Gtk::SpinButton height_;
   Gtk::RadioButton bg_;
   Gtk::RadioButton transparent_;
+  Gtk::RadioButton top_left_;
+  Gtk::RadioButton center_;
 };
 
 class ScaleImageDialog : public Gtk::Dialog {

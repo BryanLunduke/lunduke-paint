@@ -2267,6 +2267,7 @@ void MainWindow::action_canvas_size() {
   xform.new_w = nw;
   xform.new_h = nh;
   xform.fill = fill;
+  xform.anchor = dialog.anchor();
   commit_stack_transform("Canvas size", xform);
 }
 

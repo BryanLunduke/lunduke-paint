@@ -146,16 +146,25 @@ void scale_bilinear(const std::uint8_t* src, int src_w, int src_h, int src_strid
   }
 }
 
+int canvas_anchor_offset(int old_size, int new_size, CanvasAnchor anchor) {
+  if (anchor == CanvasAnchor::Center) {
+    return (new_size - old_size) / 2;
+  }
+  return 0;
+}
+
 void resize_canvas(const std::uint8_t* src, int src_w, int src_h, int src_stride, std::uint8_t* dest,
-                   int dest_w, int dest_h, int dest_stride, Color fill) {
+                   int dest_w, int dest_h, int dest_stride, Color fill, int offset_x, int offset_y) {
   if (dest == nullptr || dest_w < 1 || dest_h < 1) {
     return;
   }
   for (int y = 0; y < dest_h; ++y) {
     std::uint8_t* drow = dest + static_cast<std::size_t>(y) * dest_stride;
+    const int sy = y - offset_y;
     for (int x = 0; x < dest_w; ++x) {
-      if (src != nullptr && x < src_w && y < src_h) {
-        put_rgba(drow + static_cast<std::size_t>(x) * 4, get(src, src_stride, x, y));
+      const int sx = x - offset_x;
+      if (src != nullptr && sx >= 0 && sy >= 0 && sx < src_w && sy < src_h) {
+        put_rgba(drow + static_cast<std::size_t>(x) * 4, get(src, src_stride, sx, sy));
       } else {
         put_rgba(drow + static_cast<std::size_t>(x) * 4, fill);
       }
@@ -382,8 +391,10 @@ PlacedPixels place_crop(const std::uint8_t* src, int src_w, int src_h, int src_s
 
 PlacedPixels place_resize_canvas(const std::uint8_t* src, int src_w, int src_h, int src_stride,
                                  int ox, int oy, int canvas_w, int canvas_h, int new_w, int new_h,
-                                 Color fill) {
+                                 Color fill, CanvasAnchor anchor) {
   PlacedPixels out;
+  const int dx = canvas_anchor_offset(canvas_w, new_w, anchor);
+  const int dy = canvas_anchor_offset(canvas_h, new_h, anchor);
   if (ox == 0 && oy == 0 && src_w == canvas_w && src_h == canvas_h) {
     out.width = std::max(1, new_w);
     out.height = std::max(1, new_h);
@@ -392,13 +403,15 @@ PlacedPixels place_resize_canvas(const std::uint8_t* src, int src_w, int src_h, 
     out.pixels.assign(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height) * 4,
                       0);
     resize_canvas(src, src_w, src_h, src_stride, out.pixels.data(), out.width, out.height,
-                  out.width * 4, fill);
+                  out.width * 4, fill, dx, dy);
     return out;
   }
+  // A layer that is not the full canvas keeps its own pixels and moves with
+  // the canvas content.
   out.width = std::max(1, src_w);
   out.height = std::max(1, src_h);
-  out.offset_x = ox;
-  out.offset_y = oy;
+  out.offset_x = ox + dx;
+  out.offset_y = oy + dy;
   out.pixels = copy_tight(src, src_w, src_h, src_stride);
   return out;
 }

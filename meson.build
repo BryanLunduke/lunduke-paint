@@ -172,6 +172,15 @@ test_transform = executable(
 )
 test('transform', test_transform)
 
+test_canvas_center = executable(
+  'test_canvas_center',
+  files('tests/test_canvas_center.cpp'),
+  include_directories: lunduke_paint_inc,
+  link_with: lunduke_paint_core,
+  install: false,
+)
+test('canvas_center', test_canvas_center)
+
 test_blend = executable(
   'test_blend',
   files('tests/test_blend.cpp'),

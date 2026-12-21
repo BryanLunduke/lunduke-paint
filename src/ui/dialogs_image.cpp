@@ -13,7 +13,7 @@ namespace lundukepaint {
 
 CanvasSizeDialog::CanvasSizeDialog(Gtk::Window& parent, int width, int height)
     : Gtk::Dialog("Canvas Size", parent, true), bg_("Background color"),
-      transparent_("Transparent") {
+      transparent_("Transparent"), top_left_("Top-left"), center_("Center") {
   add_button("_Cancel", Gtk::RESPONSE_CANCEL);
   add_button("_OK", Gtk::RESPONSE_OK);
   set_default_response(Gtk::RESPONSE_OK);
@@ -34,6 +34,11 @@ CanvasSizeDialog::CanvasSizeDialog(Gtk::Window& parent, int width, int height)
   transparent_.set_group(group);
   bg_.set_active(true);
 
+  Gtk::RadioButton::Group anchor_group = top_left_.get_group();
+  center_.set_group(anchor_group);
+  top_left_.set_active(true);
+  center_.set_tooltip_text("Keep the existing image in the middle of the new canvas");
+
   auto* grid = Gtk::manage(new Gtk::Grid());
   grid->set_row_spacing(8);
   grid->set_column_spacing(8);
@@ -47,6 +52,11 @@ CanvasSizeDialog::CanvasSizeDialog(Gtk::Window& parent, int width, int height)
   box->pack_start(bg_, Gtk::PACK_SHRINK);
   box->pack_start(transparent_, Gtk::PACK_SHRINK);
   grid->attach(*box, 1, 2, 1, 1);
+  grid->attach(*Gtk::manage(new Gtk::Label("Placement")), 0, 3, 1, 1);
+  auto* place = Gtk::manage(new Gtk::Box(Gtk::ORIENTATION_HORIZONTAL, 8));
+  place->pack_start(top_left_, Gtk::PACK_SHRINK);
+  place->pack_start(center_, Gtk::PACK_SHRINK);
+  grid->attach(*place, 1, 3, 1, 1);
   get_content_area()->pack_start(*grid, Gtk::PACK_SHRINK);
   show_all();
 }
@@ -61,6 +71,10 @@ int CanvasSizeDialog::image_height() const {
 
 Color CanvasSizeDialog::fill_color(Color background) const {
   return transparent_.get_active() ? Color::transparent() : background;
+}
+
+CanvasAnchor CanvasSizeDialog::anchor() const {
+  return center_.get_active() ? CanvasAnchor::Center : CanvasAnchor::TopLeft;
 }
 
 bool CanvasSizeDialog::oversized() const {

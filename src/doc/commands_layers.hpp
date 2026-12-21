@@ -4,6 +4,7 @@
 
 #include "doc/command.hpp"
 #include "doc/layer.hpp"
+#include "raster/transform.hpp"
 #include "raster/types.hpp"
 
 #include <memory>
@@ -148,6 +149,8 @@ struct StackXform {
   int new_h = 0;
   bool nearest = false;
   Color fill{};
+  // ResizeCanvas only. TopLeft keeps the old behavior.
+  CanvasAnchor anchor = CanvasAnchor::TopLeft;
   Rect crop{};
   // Crop-local coverage. Empty means the whole crop rectangle is kept.
   // A zero byte clears that pixel so a lasso is not promoted to its box.
