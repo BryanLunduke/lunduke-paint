@@ -158,7 +158,7 @@ PlacedPixels run_stack_xform(const StackXform& xform, const Layer& layer) {
   switch (xform.kind) {
     case StackXformKind::ResizeCanvas:
       return place_resize_canvas(src, w, h, stride, ox, oy, xform.old_w, xform.old_h, xform.new_w,
-                                 xform.new_h, xform.fill);
+                                 xform.new_h, xform.fill, xform.anchor);
     case StackXformKind::Scale:
       return place_scale(src, w, h, stride, ox, oy, xform.old_w, xform.old_h, xform.new_w,
                          xform.new_h, xform.nearest);
