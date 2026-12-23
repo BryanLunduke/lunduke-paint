@@ -87,6 +87,7 @@ public:
   virtual const CustomBrush* custom_brush() const { return nullptr; }
   // False cancels a flood fill or magic wand on a canvas past the soft size limit.
   virtual bool confirm_large_canvas(int /*width*/, int /*height*/) { return true; }
+  virtual bool pixel_perfect() const { return false; }
 };
 
 

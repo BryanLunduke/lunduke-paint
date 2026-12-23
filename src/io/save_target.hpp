@@ -82,6 +82,10 @@ inline const char* save_format_label(ImageFormat format) {
       return "OpenRaster";
     case ImageFormat::Gif:
       return "GIF";
+    case ImageFormat::Webp:
+      return "WebP";
+    case ImageFormat::Ico:
+      return "ICO";
     default:
       return "that format";
   }

@@ -72,6 +72,12 @@ PlacedPixels place_rotate_90_ccw(const std::uint8_t* src, int src_w, int src_h, 
                                  int ox, int oy, int canvas_w, int canvas_h);
 PlacedPixels place_scale(const std::uint8_t* src, int src_w, int src_h, int src_stride, int ox,
                          int oy, int canvas_w, int canvas_h, int new_w, int new_h, bool nearest);
+
+enum class ScaleMethod { Nearest, Bilinear, Scale2x, Scale3x };
+
+PlacedPixels place_scale_method(const std::uint8_t* src, int src_w, int src_h, int src_stride, int ox,
+                                int oy, int canvas_w, int canvas_h, int new_w, int new_h,
+                                ScaleMethod method);
 PlacedPixels place_crop(const std::uint8_t* src, int src_w, int src_h, int src_stride, int ox, int oy,
                         Rect crop);
 PlacedPixels place_resize_canvas(const std::uint8_t* src, int src_w, int src_h, int src_stride,

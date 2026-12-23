@@ -9,6 +9,10 @@
           <attribute name="action">app.new</attribute>
         </item>
         <item>
+          <attribute name="label" translatable="yes">New _from Screenshot…</attribute>
+          <attribute name="action">win.new-screenshot</attribute>
+        </item>
+        <item>
           <attribute name="label" translatable="yes">_Open…</attribute>
           <attribute name="action">app.open</attribute>
         </item>
@@ -36,6 +40,14 @@
         <item>
           <attribute name="label" translatable="yes">Save as _GIF…</attribute>
           <attribute name="action">win.save-gif</attribute>
+        </item>
+        <item>
+          <attribute name="label" translatable="yes">Save as _WebP…</attribute>
+          <attribute name="action">win.save-webp</attribute>
+        </item>
+        <item>
+          <attribute name="label" translatable="yes">Save as _ICO…</attribute>
+          <attribute name="action">win.save-ico</attribute>
         </item>
       </section>
       <section>
@@ -83,8 +95,12 @@
           <attribute name="action">win.paste</attribute>
         </item>
         <item>
-          <attribute name="label" translatable="yes">Paste into _New</attribute>
+          <attribute name="label" translatable="yes">Paste as New Ima_ge</attribute>
           <attribute name="action">win.paste-into-new</attribute>
+        </item>
+        <item>
+          <attribute name="label" translatable="yes">Paste as New La_yer</attribute>
+          <attribute name="action">win.paste-as-layer</attribute>
         </item>
         <item>
           <attribute name="label" translatable="yes">_Delete</attribute>
@@ -168,6 +184,14 @@
           <attribute name="action">win.toggle-grid</attribute>
         </item>
         <item>
+          <attribute name="label" translatable="yes">Fat_Bits Preview</attribute>
+          <attribute name="action">win.fatbits</attribute>
+        </item>
+        <item>
+          <attribute name="label" translatable="yes">Pixel-_Perfect Pencil</attribute>
+          <attribute name="action">win.pixel-perfect</attribute>
+        </item>
+        <item>
           <attribute name="label" translatable="yes">Snap to Gri_d</attribute>
           <attribute name="action">win.snap-grid</attribute>
         </item>
@@ -237,6 +261,10 @@
         <item>
           <attribute name="label" translatable="yes">_Free Rotate and Shear…</attribute>
           <attribute name="action">win.free-rotate</attribute>
+        </item>
+        <item>
+          <attribute name="label" translatable="yes">Perspectiv_e Warp…</attribute>
+          <attribute name="action">win.perspective</attribute>
         </item>
       </section>
     </submenu>

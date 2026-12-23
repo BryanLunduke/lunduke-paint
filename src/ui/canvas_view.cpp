@@ -777,6 +777,8 @@ bool CanvasView::on_area_draw(const Cairo::RefPtr<Cairo::Context>& cr) {
   ensure_ants_timer();
 
   cr->restore();
+  draw_canvas_edge(cr, ox, oy, dw, dh);
+  draw_fatbits(cr);
   (void)alloc;
   return true;
 }
@@ -795,6 +797,9 @@ bool CanvasView::on_area_motion(GdkEventMotion* event) {
   last_cx_ = cx;
   last_cy_ = cy;
   signal_pointer_moved_.emit(cx, cy);
+  if (fatbits_ && zoom_ + 1e-9 >= 4.0) {
+    area_.queue_draw();
+  }
 
   if (panning_) {
     update_pan(event->x_root, event->y_root);
@@ -828,6 +833,10 @@ bool CanvasView::on_area_button_press(GdkEventButton* event) {
     return false;
   }
   cancel_intro();
+  if (fatbits_close_hit(event->x, event->y)) {
+    set_fatbits(false);
+    return true;
+  }
   area_.grab_focus();
   const bool hand_tool = tool_ != nullptr && tool_->id() != nullptr &&
                          std::string(tool_->id()) == "hand";
@@ -917,6 +926,14 @@ void CanvasView::set_scanlines(bool enabled) {
   }
   scanlines_ = enabled;
   // Overlay only. The composite cache stays as it is.
+  queue_draw();
+}
+
+void CanvasView::set_fatbits(bool enabled) {
+  if (fatbits_ == enabled) {
+    return;
+  }
+  fatbits_ = enabled;
   queue_draw();
 }
 
@@ -1516,6 +1533,104 @@ void CanvasView::draw_pixel_grid(const Cairo::RefPtr<Cairo::Context>& cr, int ox
   }
   cr->stroke();
   cr->restore();
+}
+
+void CanvasView::draw_canvas_edge(const Cairo::RefPtr<Cairo::Context>& cr, int ox, int oy, int dw,
+                                int dh) {
+  if (dw < 1 || dh < 1) {
+    return;
+  }
+  cr->save();
+  // Soft desk shadow so a white canvas does not bleed into a light theme.
+  cr->set_source_rgba(0.0, 0.0, 0.0, 0.18);
+  cr->rectangle(ox + 1, oy + dh, dw, 2);
+  cr->fill();
+  cr->rectangle(ox + dw, oy + 1, 2, dh);
+  cr->fill();
+  cr->set_source_rgba(0.15, 0.15, 0.15, 0.85);
+  cr->set_line_width(1.0);
+  cr->rectangle(ox - 0.5, oy - 0.5, dw + 1, dh + 1);
+  cr->stroke();
+  cr->restore();
+}
+
+bool CanvasView::fatbits_hit(double widget_x, double widget_y) const {
+  if (!fatbits_ || zoom_ + 1e-9 < 4.0 || fatbits_w_ < 1) {
+    return false;
+  }
+  return widget_x >= fatbits_x_ && widget_y >= fatbits_y_ && widget_x < fatbits_x_ + fatbits_w_ &&
+         widget_y < fatbits_y_ + fatbits_h_;
+}
+
+void CanvasView::draw_fatbits(const Cairo::RefPtr<Cairo::Context>& cr) {
+  fatbits_w_ = 0;
+  fatbits_h_ = 0;
+  if (!fatbits_ || document_ == nullptr || zoom_ + 1e-9 < 4.0) {
+    return;
+  }
+  const int box = 96;
+  const auto hadj = get_hadjustment();
+  const auto vadj = get_vadjustment();
+  const int view_x = hadj ? static_cast<int>(hadj->get_value()) : 0;
+  const int view_y = vadj ? static_cast<int>(vadj->get_value()) : 0;
+  const int view_w = hadj ? static_cast<int>(hadj->get_page_size()) : area_.get_allocated_width();
+  fatbits_w_ = box + 4;
+  fatbits_h_ = box + 4;
+  fatbits_x_ = view_x + std::max(4, view_w - fatbits_w_ - 8);
+  fatbits_y_ = view_y + 8;
+  int cx = canvas_width() / 2;
+  int cy = canvas_height() / 2;
+  if (has_pointer_) {
+    cx = static_cast<int>(std::floor(last_cx_));
+    cy = static_cast<int>(std::floor(last_cy_));
+  }
+  const int half = box / 2;
+  cr->save();
+  cr->set_source_rgb(0.12, 0.12, 0.12);
+  cr->rectangle(fatbits_x_, fatbits_y_, fatbits_w_, fatbits_h_);
+  cr->fill();
+  cr->set_source_rgb(0.95, 0.95, 0.95);
+  cr->rectangle(fatbits_x_ + 1, fatbits_y_ + 1, box + 2, box + 2);
+  cr->fill();
+  for (int y = 0; y < box; ++y) {
+    for (int x = 0; x < box; ++x) {
+      const int sx = cx - half + x;
+      const int sy = cy - half + y;
+      Color c{255, 255, 255, 255};
+      if (sx >= 0 && sy >= 0 && sx < canvas_width() && sy < canvas_height()) {
+        c = sample_pixel(sx, sy);
+      }
+      if (c.a < 255) {
+        const bool dark = ((sx / 4) + (sy / 4)) & 1;
+        const Color chk = dark ? checker_dark_ : checker_light_;
+        const int a = c.a;
+        c.r = static_cast<std::uint8_t>((c.r * a + chk.r * (255 - a)) / 255);
+        c.g = static_cast<std::uint8_t>((c.g * a + chk.g * (255 - a)) / 255);
+        c.b = static_cast<std::uint8_t>((c.b * a + chk.b * (255 - a)) / 255);
+      }
+      cr->set_source_rgb(c.r / 255.0, c.g / 255.0, c.b / 255.0);
+      cr->rectangle(fatbits_x_ + 2 + x, fatbits_y_ + 2 + y, 1, 1);
+      cr->fill();
+    }
+  }
+  cr->set_source_rgba(1.0, 0.2, 0.2, 0.9);
+  cr->rectangle(fatbits_x_ + 2 + half - 1, fatbits_y_ + 2 + half - 1, 3, 3);
+  cr->stroke();
+  cr->set_source_rgb(0.95, 0.95, 0.95);
+  cr->set_line_width(1.0);
+  cr->move_to(fatbits_x_ + fatbits_w_ - 11, fatbits_y_ + 3);
+  cr->line_to(fatbits_x_ + fatbits_w_ - 3, fatbits_y_ + 11);
+  cr->move_to(fatbits_x_ + fatbits_w_ - 3, fatbits_y_ + 3);
+  cr->line_to(fatbits_x_ + fatbits_w_ - 11, fatbits_y_ + 11);
+  cr->stroke();
+  cr->restore();
+}
+
+bool CanvasView::fatbits_close_hit(double widget_x, double widget_y) const {
+  if (!fatbits_hit(widget_x, widget_y)) {
+    return false;
+  }
+  return widget_x >= fatbits_x_ + fatbits_w_ - 14 && widget_y <= fatbits_y_ + 14;
 }
 
 void CanvasView::rebuild_ants() {

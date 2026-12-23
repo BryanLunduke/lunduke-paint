@@ -1,3 +1,13 @@
+lunduke-paint (1.1.0-4) unstable; urgency=medium
+
+  * LCOS 1.1 pixel-art and annotation picks: FatBits 1:1 preview, pixel-perfect
+    pencil, retro palettes with .gpl/.pal import, perspective warp, aliased
+    text with outline and bitmap fonts, 600% pixel grid, Scale2x/Scale3x,
+    canvas edge, screenshot capture, pixelate / number stamp / speech bubble,
+    paste as new layer, and WebP / multi-size ICO export.
+
+ -- Lunduke Journal <bryan@lunduke.com>  Wed, 23 Dec 2026 06:30:00 +0000
+
 lunduke-paint (1.1.0-3) unstable; urgency=medium
 
   * Image > Canvas Size has a Placement row with Top-left (the default,

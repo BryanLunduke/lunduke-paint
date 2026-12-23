@@ -19,6 +19,10 @@ struct RetroPalette {
 int retro_palette_count();
 const RetroPalette& retro_palette_at(int index);
 
+// The 9×5 LCOS shade grid used by the Colors panel (45 opaque colors).
+int lcos_palette_count();
+const Color* lcos_palette_colors();
+
 enum class DitherKind { None, Ordered, FloydSteinberg };
 
 // Replaces RGB with the nearest palette color. Alpha is left alone.

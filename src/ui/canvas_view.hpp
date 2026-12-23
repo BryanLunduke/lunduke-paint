@@ -74,6 +74,8 @@ public:
   // View-only CRT overlay. Does not touch the composite cache.
   bool scanlines() const { return scanlines_; }
   void set_scanlines(bool enabled);
+  bool fatbits() const { return fatbits_; }
+  void set_fatbits(bool enabled);
   void set_checker_colors(Color light, Color dark);
   void set_grid_threshold(int percent);
 
@@ -142,6 +144,10 @@ private:
   void draw_intro(const Cairo::RefPtr<Cairo::Context>& cr);
   void draw_scanlines(const Cairo::RefPtr<Cairo::Context>& cr, int ox, int oy, int canvas_w,
                       int canvas_h);
+  void draw_canvas_edge(const Cairo::RefPtr<Cairo::Context>& cr, int ox, int oy, int dw, int dh);
+  void draw_fatbits(const Cairo::RefPtr<Cairo::Context>& cr);
+  bool fatbits_hit(double widget_x, double widget_y) const;
+  bool fatbits_close_hit(double widget_x, double widget_y) const;
   void draw_pointer_outline(const Cairo::RefPtr<Cairo::Context>& cr, int ox, int oy);
   void queue_pointer_outline(double cx, double cy);
   void autoscroll_while_drawing(double area_x, double area_y, guint state);
@@ -156,6 +162,11 @@ private:
   double zoom_{1.0};
   bool grid_visible_{true};
   bool scanlines_{false};
+  bool fatbits_{true};
+  int fatbits_x_{0};
+  int fatbits_y_{0};
+  int fatbits_w_{0};
+  int fatbits_h_{0};
   Cairo::RefPtr<Cairo::SurfacePattern> scanline_pattern_;
   int autoscroll_dx_{0};
   int autoscroll_dy_{0};
@@ -163,7 +174,7 @@ private:
   sigc::connection autoscroll_timer_;
   Color checker_light_{209, 209, 209, 255};
   Color checker_dark_{158, 158, 158, 255};
-  int grid_threshold_{400};
+  int grid_threshold_{600};
   int ants_phase_{0};
   sigc::connection ants_timer_;
   std::unique_ptr<Cairo::Path> ants_path_;

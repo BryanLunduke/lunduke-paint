@@ -6,6 +6,7 @@
 #include "doc/document.hpp"
 #include "doc/selection.hpp"
 #include "raster/grid_snap.hpp"
+#include "raster/pixel_perfect.hpp"
 #include "raster/stroke.hpp"
 
 #include <cstring>
@@ -63,6 +64,9 @@ private:
   std::vector<std::uint8_t> shift_backup_;
   unsigned button_ = 1;
   Rect dirty_{};
+  std::vector<int> perfect_xs_;
+  std::vector<int> perfect_ys_;
+  std::vector<std::uint8_t> stroke_backup_;
 };
 
 Gtk::Widget* PencilTool::options_widget() {
@@ -135,6 +139,9 @@ void PencilTool::begin_stroke(CanvasEvent event) {
   shift_on_ = false;
   shift_backup_.clear();
   shift_dirty_ = {};
+  perfect_xs_.clear();
+  perfect_ys_.clear();
+  stroke_backup_.clear();
   button_ = event.button;
   last_x_ = snapped(event.x);
   last_y_ = snapped(event.y);
@@ -176,9 +183,15 @@ void PencilTool::stamp_to(int x, int y, bool shift) {
     const Rect previous = shift_dirty_;
     restore_rect(previous);
     Rect stroke{};
-    stroke_pencil(tool.pixels(), tool.width(), tool.height(), tool.stride(),
-                  anchor_x_ - active.offset_x(), anchor_y_ - active.offset_y(),
-                  x - active.offset_x(), y - active.offset_y(), size, color, &stroke);
+    if (host_->pixel_perfect() && size == 1) {
+      stroke_pencil_perfect(tool.pixels(), tool.width(), tool.height(), tool.stride(),
+                            anchor_x_ - active.offset_x(), anchor_y_ - active.offset_y(),
+                            x - active.offset_x(), y - active.offset_y(), color, &stroke);
+    } else {
+      stroke_pencil(tool.pixels(), tool.width(), tool.height(), tool.stride(),
+                    anchor_x_ - active.offset_x(), anchor_y_ - active.offset_y(),
+                    x - active.offset_x(), y - active.offset_y(), size, color, &stroke);
+    }
     shift_dirty_ = stroke;
     clip_rect_to_selection(tool, active, stroke, host_->document().selection());
     rubber_x_ = x;
@@ -200,8 +213,20 @@ void PencilTool::stamp_to(int x, int y, bool shift) {
   const int x1 = x - active.offset_x();
   const int y1 = y - active.offset_y();
   Rect stroke{};
-  stroke_pencil(tool.pixels(), tool.width(), tool.height(), tool.stride(), x0, y0, x1, y1, size,
-                color, &stroke);
+  if (host_->pixel_perfect() && size == 1) {
+    if (stroke_backup_.empty()) {
+      stroke_backup_.assign(tool.pixels(),
+                            tool.pixels() + static_cast<std::size_t>(tool.stride()) * tool.height());
+    }
+    append_bresenham(perfect_xs_, perfect_ys_, x0, y0, x1, y1);
+    std::memcpy(tool.pixels(), stroke_backup_.data(), stroke_backup_.size());
+    stamp_pixel_perfect_polyline(tool.pixels(), tool.width(), tool.height(), tool.stride(),
+                                 perfect_xs_, perfect_ys_, color, &stroke);
+    stroke = dirty_.empty() ? stroke : rect_union(dirty_, stroke);
+  } else {
+    stroke_pencil(tool.pixels(), tool.width(), tool.height(), tool.stride(), x0, y0, x1, y1, size,
+                  color, &stroke);
+  }
   dirty_ = rect_union(dirty_, stroke);
   clip_rect_to_selection(tool, active, stroke, host_->document().selection());
   last_x_ = x;
@@ -220,6 +245,9 @@ bool PencilTool::finish_stroke() {
   drawing_ = false;
   shift_on_ = false;
   shift_backup_.clear();
+  stroke_backup_.clear();
+  perfect_xs_.clear();
+  perfect_ys_.clear();
   dirty_ = {};
   return true;
 }

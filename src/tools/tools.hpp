@@ -31,6 +31,10 @@ Tool* create_magic_wand_tool();
 Tool* create_hand_tool();
 Tool* create_freeform_tool();
 Tool* create_freeform_fill_tool();
+Tool* create_pixelate_tool();
+Tool* create_stamp_tool();
+Tool* create_speech_bubble_tool();
+Tool* create_speech_bubble_fill_tool();
 
 }  // namespace lundukepaint
 

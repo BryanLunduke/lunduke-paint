@@ -28,6 +28,11 @@ struct TextBoxState {
   int size_pt = 16;
   bool bold = false;
   bool italic = false;
+  bool aliased = false;
+  int outline_px = 0;
+  Color outline = Color::white();
+  // Empty uses Pango. "pixel5x7" and "pixel8x8" use the built-in bitmap fonts.
+  std::string pixel_font;
   Color color = Color::black();
 };
 

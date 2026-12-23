@@ -40,6 +40,7 @@ public:
   int image_width() const;
   int image_height() const;
   bool nearest() const;
+  int interpolation() const;
   bool oversized() const;
   ~ScaleImageDialog() override;
 
@@ -58,11 +59,13 @@ private:
   Gtk::CheckButton keep_aspect_;
   Gtk::RadioButton nearest_;
   Gtk::RadioButton bilinear_;
+  Gtk::RadioButton scale2x_;
+  Gtk::RadioButton scale3x_;
 };
 
 class QuantizeDialog : public Gtk::Dialog {
 public:
-  explicit QuantizeDialog(Gtk::Window& parent);
+  QuantizeDialog(Gtk::Window& parent, bool have_current = false);
 
   int palette_index() const;
   int dither_index() const;

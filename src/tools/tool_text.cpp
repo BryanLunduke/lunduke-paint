@@ -133,6 +133,9 @@ private:
   int size_pt_ = 16;
   bool bold_ = false;
   bool italic_ = false;
+  bool aliased_ = false;
+  int outline_px_ = 0;
+  std::string pixel_font_;
   sigc::connection blink_;
   std::unique_ptr<Gtk::Box> options_;
 };
@@ -206,8 +209,42 @@ Gtk::Widget* TextTool::options_widget() {
     options_->pack_start(*font, Gtk::PACK_SHRINK);
     options_->pack_start(*slabel, Gtk::PACK_SHRINK);
     options_->pack_start(*spin, Gtk::PACK_SHRINK);
+    auto* aliased = Gtk::manage(new Gtk::CheckButton("Pixel"));
+    aliased->set_tooltip_text("Crisp non-antialiased pixel text");
+    aliased->set_active(aliased_);
+    configure_rail_check(*aliased);
+    aliased->signal_toggled().connect([this, aliased]() {
+      aliased_ = aliased->get_active();
+      apply_style();
+    });
+    auto* outline = Gtk::manage(new Gtk::ComboBoxText());
+    outline->append("No outline");
+    outline->append("1px outline");
+    outline->append("2px outline");
+    outline->set_active(0);
+    outline->set_tooltip_text("Hard pixel outline in the background color");
+    configure_rail_combo(*outline);
+    outline->signal_changed().connect([this, outline]() {
+      outline_px_ = outline->get_active_row_number();
+      apply_style();
+    });
+    auto* pixel = Gtk::manage(new Gtk::ComboBoxText());
+    pixel->append("System font");
+    pixel->append("Pixel 5×7");
+    pixel->append("Pixel 8×8");
+    pixel->set_active(0);
+    pixel->set_tooltip_text("Built-in bitmap fonts for sharp retro text");
+    configure_rail_combo(*pixel);
+    pixel->signal_changed().connect([this, pixel]() {
+      const int row = pixel->get_active_row_number();
+      pixel_font_ = row == 1 ? "pixel5x7" : (row == 2 ? "pixel8x8" : "");
+      apply_style();
+    });
     options_->pack_start(*bold, Gtk::PACK_SHRINK);
     options_->pack_start(*italic, Gtk::PACK_SHRINK);
+    options_->pack_start(*aliased, Gtk::PACK_SHRINK);
+    options_->pack_start(*outline, Gtk::PACK_SHRINK);
+    options_->pack_start(*pixel, Gtk::PACK_SHRINK);
     options_->show_all();
   }
   return options_.get();
@@ -218,6 +255,12 @@ void TextTool::apply_style() {
   state_.size_pt = std::max(1, size_pt_);
   state_.bold = bold_;
   state_.italic = italic_;
+  state_.aliased = aliased_ || !pixel_font_.empty();
+  state_.outline_px = outline_px_;
+  state_.pixel_font = pixel_font_;
+  if (host_ != nullptr) {
+    state_.outline = host_->document().background();
+  }
   if (!editing_) {
     return;
   }

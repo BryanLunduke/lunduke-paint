@@ -32,5 +32,9 @@
     <file alias="scalable/actions/layer-delete-symbolic.svg">icons/hicolor/scalable/actions/layer-delete-symbolic.svg</file>
     <file alias="scalable/actions/layer-rename-symbolic.svg">icons/hicolor/scalable/actions/layer-rename-symbolic.svg</file>
     <file alias="scalable/actions/layer-add-symbolic.svg">icons/hicolor/scalable/actions/layer-add-symbolic.svg</file>
+    <file alias="scalable/actions/tool-pixelate-symbolic.svg">icons/hicolor/scalable/actions/tool-pixelate-symbolic.svg</file>
+    <file alias="scalable/actions/tool-stamp-symbolic.svg">icons/hicolor/scalable/actions/tool-stamp-symbolic.svg</file>
+    <file alias="scalable/actions/tool-speech-bubble-symbolic.svg">icons/hicolor/scalable/actions/tool-speech-bubble-symbolic.svg</file>
+    <file alias="scalable/actions/tool-speech-bubble-filled-symbolic.svg">icons/hicolor/scalable/actions/tool-speech-bubble-filled-symbolic.svg</file>
   </gresource>
 </gresources>

@@ -116,11 +116,16 @@ public:
   void duplicate_selection();
   void paste_floating(int x, int y, int w, int h, std::vector<std::uint8_t> rgba,
                       std::vector<std::uint8_t> coverage = {});
+  // Adds a transparent layer and stamps the clipboard image at (0,0), clipped
+  // to the canvas. One undo step.
+  bool paste_as_new_layer(int w, int h, const std::uint8_t* rgba);
   // A new document containing only the covered pixels of a copied selection.
   static std::unique_ptr<Document> from_masked_paste(int width, int height,
                                                      const std::uint8_t* rgba,
                                                      const std::uint8_t* coverage);
   void replace_active_buffer(int width, int height, const std::uint8_t* rgba, int stride);
+  void replace_layer_pixels(int index, int width, int height, int offset_x, int offset_y,
+                            const std::uint8_t* rgba, int stride);
   void replace_stack(int width, int height, std::vector<std::unique_ptr<Layer>> layers,
                      int active_index);
 

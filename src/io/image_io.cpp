@@ -2,7 +2,9 @@
 
 #include "io/image_io.hpp"
 
+#include "io/ico.hpp"
 #include "io/ora.hpp"
+#include "io/webp.hpp"
 #include "raster/transform.hpp"
 
 #include <gdk-pixbuf/gdk-pixbuf.h>
@@ -443,6 +445,12 @@ ImageFormat format_from_path(const std::string& path) {
   if (ext == ".gif") {
     return ImageFormat::Gif;
   }
+  if (ext == ".webp") {
+    return ImageFormat::Webp;
+  }
+  if (ext == ".ico") {
+    return ImageFormat::Ico;
+  }
   return ImageFormat::Unknown;
 }
 
@@ -458,6 +466,10 @@ std::string format_extension(ImageFormat format) {
       return ".ora";
     case ImageFormat::Gif:
       return ".gif";
+    case ImageFormat::Webp:
+      return ".webp";
+    case ImageFormat::Ico:
+      return ".ico";
     default:
       return ".png";
   }
@@ -531,7 +543,8 @@ LoadedImage load_flat_image(const std::string& path) {
 
 bool save_flat_image(const std::string& path, ImageFormat format, const std::uint8_t* rgba,
                      int width, int height, int stride, int jpeg_quality, std::string& error,
-                     const GifProgress& gif_progress) {
+                     const GifProgress& gif_progress, bool webp_lossless, int webp_quality,
+                     const int* ico_sizes, int ico_count) {
   if (rgba == nullptr || width < 1 || height < 1) {
     error = "Nothing to save";
     return false;
@@ -539,6 +552,18 @@ bool save_flat_image(const std::string& path, ImageFormat format, const std::uin
   std::vector<std::uint8_t> encoded;
   if (format == ImageFormat::Gif) {
     if (!encode_gif_memory(rgba, width, height, stride, encoded, error, gif_progress)) {
+      return false;
+    }
+  } else if (format == ImageFormat::Webp) {
+    if (!encode_webp_memory(rgba, width, height, stride, webp_lossless, webp_quality, encoded,
+                            error)) {
+      return false;
+    }
+  } else if (format == ImageFormat::Ico) {
+    const int fallback[] = {16, 32, 48, 64, 128, 256};
+    const int* sizes = ico_sizes != nullptr && ico_count > 0 ? ico_sizes : fallback;
+    const int count = ico_sizes != nullptr && ico_count > 0 ? ico_count : 6;
+    if (!encode_ico_memory(rgba, width, height, stride, sizes, count, encoded, error)) {
       return false;
     }
   } else if (format == ImageFormat::Png || format == ImageFormat::Ora || format == ImageFormat::Unknown) {

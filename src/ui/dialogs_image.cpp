@@ -84,7 +84,7 @@ bool CanvasSizeDialog::oversized() const {
 ScaleImageDialog::ScaleImageDialog(Gtk::Window& parent, int width, int height)
     : Gtk::Dialog("Scale Image", parent, true), orig_w_(width), orig_h_(height),
       keep_aspect_("Keep aspect ratio"), nearest_("Nearest neighbor"),
-      bilinear_("Bilinear") {
+      bilinear_("Bilinear"), scale2x_("EPX / Scale2x"), scale3x_("Scale3x") {
   add_button("_Cancel", Gtk::RESPONSE_CANCEL);
   add_button("_OK", Gtk::RESPONSE_OK);
   set_default_response(Gtk::RESPONSE_OK);
@@ -104,7 +104,35 @@ ScaleImageDialog::ScaleImageDialog(Gtk::Window& parent, int width, int height)
 
   Gtk::RadioButton::Group group = nearest_.get_group();
   bilinear_.set_group(group);
+  scale2x_.set_group(group);
+  scale3x_.set_group(group);
   nearest_.set_active(true);
+  auto lock_pixel_scale = [this]() {
+    const bool locked = scale2x_.get_active() || scale3x_.get_active();
+    width_.set_sensitive(!locked);
+    height_.set_sensitive(!locked);
+    keep_aspect_.set_sensitive(!locked);
+  };
+  scale2x_.signal_toggled().connect([this, lock_pixel_scale]() {
+    if (scale2x_.get_active()) {
+      updating_ = true;
+      width_.set_value(orig_w_ * 2);
+      height_.set_value(orig_h_ * 2);
+      updating_ = false;
+    }
+    lock_pixel_scale();
+  });
+  scale3x_.signal_toggled().connect([this, lock_pixel_scale]() {
+    if (scale3x_.get_active()) {
+      updating_ = true;
+      width_.set_value(orig_w_ * 3);
+      height_.set_value(orig_h_ * 3);
+      updating_ = false;
+    }
+    lock_pixel_scale();
+  });
+  nearest_.signal_toggled().connect([lock_pixel_scale]() { lock_pixel_scale(); });
+  bilinear_.signal_toggled().connect([lock_pixel_scale]() { lock_pixel_scale(); });
 
   width_.signal_value_changed().connect(sigc::mem_fun(*this, &ScaleImageDialog::on_width_changed));
   height_.signal_value_changed().connect(sigc::mem_fun(*this, &ScaleImageDialog::on_height_changed));
@@ -121,6 +149,8 @@ ScaleImageDialog::ScaleImageDialog(Gtk::Window& parent, int width, int height)
   auto* box = Gtk::manage(new Gtk::Box(Gtk::ORIENTATION_HORIZONTAL, 8));
   box->pack_start(nearest_, Gtk::PACK_SHRINK);
   box->pack_start(bilinear_, Gtk::PACK_SHRINK);
+  box->pack_start(scale2x_, Gtk::PACK_SHRINK);
+  box->pack_start(scale3x_, Gtk::PACK_SHRINK);
   grid->attach(*Gtk::manage(new Gtk::Label("Interpolation")), 0, 3, 1, 1);
   grid->attach(*box, 1, 3, 1, 1);
   get_content_area()->pack_start(*grid, Gtk::PACK_SHRINK);
@@ -162,18 +192,35 @@ int ScaleImageDialog::image_height() const {
 }
 
 bool ScaleImageDialog::nearest() const {
-  return nearest_.get_active();
+  return nearest_.get_active() || scale2x_.get_active() || scale3x_.get_active();
+}
+
+int ScaleImageDialog::interpolation() const {
+  if (scale2x_.get_active()) {
+    return 2;
+  }
+  if (scale3x_.get_active()) {
+    return 3;
+  }
+  if (bilinear_.get_active()) {
+    return 1;
+  }
+  return 0;
 }
 
 bool ScaleImageDialog::oversized() const {
   return image_width() > kSoftMaxSide || image_height() > kSoftMaxSide;
 }
 
-QuantizeDialog::QuantizeDialog(Gtk::Window& parent) : Gtk::Dialog("Quantize to Palette", parent, true) {
+QuantizeDialog::QuantizeDialog(Gtk::Window& parent, bool have_current)
+    : Gtk::Dialog("Quantize to Palette", parent, true) {
   add_button("_Cancel", Gtk::RESPONSE_CANCEL);
   add_button("_OK", Gtk::RESPONSE_OK);
   set_default_response(Gtk::RESPONSE_OK);
   set_resizable(false);
+  if (have_current) {
+    palette_.append("Current palette");
+  }
   for (int i = 0; i < retro_palette_count(); ++i) {
     palette_.append(retro_palette_at(i).name);
   }

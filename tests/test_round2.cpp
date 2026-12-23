@@ -319,9 +319,9 @@ void test_brush_and_arrow() {
 }
 
 void test_swatch() {
-  expect(lundukepaint::ColorsPanel::swatch_index(Color{0, 0, 0, 255}) >= 0, "black is a swatch");
-  expect(lundukepaint::ColorsPanel::swatch_index(Color{1, 2, 3, 255}) < 0, "an odd color has no index");
-  expect(lundukepaint::ColorsPanel::swatch_index(Color{0, 0, 0, 0}) < 0, "clear is not a swatch");
+  expect(lundukepaint::ColorsPanel::default_swatch_index(Color{0, 0, 0, 255}) >= 0, "black is a swatch");
+  expect(lundukepaint::ColorsPanel::default_swatch_index(Color{1, 2, 3, 255}) < 0, "an odd color has no index");
+  expect(lundukepaint::ColorsPanel::default_swatch_index(Color{0, 0, 0, 0}) < 0, "clear is not a swatch");
 }
 
 }  // namespace

@@ -21,6 +21,12 @@ public:
                                                           int new_w, int new_h,
                                                           const std::uint8_t* new_px, int new_stride,
                                                           int layer_index = 0);
+  // Replaces one layer's pixels and offset. Document size stays the same.
+  static std::unique_ptr<LayerBufferCommand> from_layer(std::string name, int layer_index, int old_w,
+                                                        int old_h, int old_ox, int old_oy,
+                                                        const std::uint8_t* old_px, int old_stride,
+                                                        int new_w, int new_h, int new_ox, int new_oy,
+                                                        const std::uint8_t* new_px, int new_stride);
 
   std::string name() const override { return name_; }
   void apply(Document& document) override;
@@ -35,6 +41,11 @@ private:
   int old_h_ = 0;
   int new_w_ = 0;
   int new_h_ = 0;
+  int old_ox_ = 0;
+  int old_oy_ = 0;
+  int new_ox_ = 0;
+  int new_oy_ = 0;
+  bool layer_only_ = false;
   std::vector<std::uint8_t> old_px_;
   std::vector<std::uint8_t> new_px_;
 };

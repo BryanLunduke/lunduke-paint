@@ -512,6 +512,34 @@ void Document::duplicate_selection() {
   notify_changed();
 }
 
+bool Document::paste_as_new_layer(int w, int h, const std::uint8_t* rgba) {
+  if (rgba == nullptr || w < 1 || h < 1) {
+    return false;
+  }
+  if (!allow_disrupt("layer-add")) {
+    return false;
+  }
+  if (!try_commit_floating()) {
+    notify_blocked("Unlock the layer to place the selection");
+    return false;
+  }
+  clear_ora_stack();
+  LayerSnapshot snap;
+  snap.name = layers_.next_layer_name();
+  snap.visible = true;
+  snap.locked = false;
+  snap.opacity = 1.0f;
+  snap.blend = BlendMode::Normal;
+  snap.width = w;
+  snap.height = h;
+  snap.offset_x = 0;
+  snap.offset_y = 0;
+  snap.pixels.assign(rgba, rgba + static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
+  commit(std::make_unique<AddLayerCommand>(layers_.active_index() + 1, std::move(snap),
+                                           "Paste as new layer"));
+  return true;
+}
+
 void Document::paste_floating(int x, int y, int w, int h, std::vector<std::uint8_t> rgba,
                               std::vector<std::uint8_t> coverage) {
   if (!allow_disrupt("paste")) {
@@ -660,6 +688,17 @@ std::unique_ptr<Document> Document::from_masked_paste(int width, int height, con
     }
   }
   return doc;
+}
+
+void Document::replace_layer_pixels(int index, int width, int height, int offset_x, int offset_y,
+                                    const std::uint8_t* rgba, int stride) {
+  if (index < 0 || index >= layers_.count()) {
+    return;
+  }
+  layers_.at(index).set_pixels(width, height, rgba, stride);
+  layers_.at(index).set_offset(offset_x, offset_y);
+  notify_invalidated(Rect{0, 0, width_, height_});
+  notify_changed();
 }
 
 void Document::replace_active_buffer(int width, int height, const std::uint8_t* rgba, int stride) {

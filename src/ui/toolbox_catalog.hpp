@@ -22,6 +22,8 @@ inline const ToolboxTool* toolbox_tools(int& count) {
       {"spray", "Spraycan (Y)", "tool-spray-symbolic"},
       {"brush", "Brush (B)", "tool-paintbrush-symbolic"},
       {"pencil", "Pencil (P)", "tool-pencil-symbolic"},
+      {"pixelate", "Pixelate / mosaic", "tool-pixelate-symbolic"},
+      {"stamp", "Number stamp", "tool-stamp-symbolic"},
       {"line", "Line (L)", "tool-line-symbolic"},
       {"eraser", "Eraser (A)", "tool-eraser-symbolic"},
       {"rectangle", "Rectangle outline (R)", "tool-rectangle-symbolic"},
@@ -39,6 +41,8 @@ inline const ToolboxTool* toolbox_tools(int& count) {
       {"ellipse-select", "Ellipse select (I)", "tool-select-ellipse-symbolic"},
       {"curve", "Curve (V)", "tool-curve-symbolic"},
       {"polyline", "Polyline (N)", "tool-polyline-symbolic"},
+      {"speech-bubble", "Speech bubble", "tool-speech-bubble-symbolic"},
+      {"speech-bubble-fill", "Speech bubble filled", "tool-speech-bubble-filled-symbolic"},
   };
   count = static_cast<int>(sizeof(kTools) / sizeof(kTools[0]));
   return kTools;

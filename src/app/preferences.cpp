@@ -103,6 +103,12 @@ void Preferences::load() {
     if (key.has_key("view", "howdy")) {
       show_howdy = key.get_boolean("view", "howdy");
     }
+    if (key.has_key("view", "fatbits")) {
+      fatbits = key.get_boolean("view", "fatbits");
+    }
+    if (key.has_key("view", "pixel_perfect")) {
+      pixel_perfect = key.get_boolean("view", "pixel_perfect");
+    }
   } catch (const Glib::KeyFileError&) {
   }
 
@@ -171,6 +177,8 @@ bool Preferences::save() const {
   key.set_string("view", "checker_dark", color_to_hex(checker_dark));
   key.set_integer("view", "grid_threshold", grid_threshold);
   key.set_boolean("view", "howdy", show_howdy);
+  key.set_boolean("view", "fatbits", fatbits);
+  key.set_boolean("view", "pixel_perfect", pixel_perfect);
   if (!custom_patterns.empty()) {
     std::vector<Glib::ustring> encoded;
     encoded.reserve(custom_patterns.size());

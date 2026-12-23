@@ -10,6 +10,10 @@ namespace lundukepaint {
 
 std::string recent_mime_for_path(const std::string& path) {
   switch (format_from_path(path)) {
+    case ImageFormat::Webp:
+      return "image/webp";
+    case ImageFormat::Ico:
+      return "image/vnd.microsoft.icon";
     case ImageFormat::Ora:
       return "image/openraster";
     case ImageFormat::Png:
