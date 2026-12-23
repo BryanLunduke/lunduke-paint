@@ -3,7 +3,12 @@
 #include "io/screenshot.hpp"
 
 #include <gdk/gdk.h>
+#include <gdk/gdkkeysyms.h>
+#include <gdk/gdkx.h>
 #include <glib.h>
+#include <gtk/gtk.h>
+#include <X11/Xatom.h>
+#include <X11/Xlib.h>
 
 #include <algorithm>
 
@@ -36,34 +41,76 @@ void copy_pixbuf(GdkPixbuf* pixbuf, LoadedImage& out) {
   }
 }
 
+Window toplevel_frame(Display* dpy, Window win, Window root) {
+  Window current = win;
+  for (int i = 0; i < 32; ++i) {
+    Window parent = 0;
+    Window* children = nullptr;
+    unsigned n = 0;
+    if (!XQueryTree(dpy, current, &root, &parent, &children, &n)) {
+      break;
+    }
+    if (children != nullptr) {
+      XFree(children);
+    }
+    if (parent == 0 || parent == root) {
+      return current;
+    }
+    current = parent;
+  }
+  return win;
+}
+
 GdkWindow* focused_window() {
   GdkDisplay* display = gdk_display_get_default();
-  if (display == nullptr) {
+  if (display == nullptr || !GDK_IS_X11_DISPLAY(display)) {
     return nullptr;
   }
+  Display* dpy = gdk_x11_display_get_xdisplay(display);
   GdkScreen* screen = gdk_display_get_default_screen(display);
   GdkWindow* root = gdk_screen_get_root_window(screen);
-  GdkWindow* focus = nullptr;
-  // Walk the root's children and pick the topmost visible window that is not
-  // the root itself. Fall back to the root.
-  GList* children = gdk_window_get_children(root);
-  for (GList* it = children; it != nullptr; it = it->next) {
-    GdkWindow* win = static_cast<GdkWindow*>(it->data);
-    if (win != nullptr && gdk_window_is_visible(win)) {
-      focus = win;
+  const Window xroot = gdk_x11_window_get_xid(root);
+  Window active = 0;
+  Atom net_active = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", True);
+  if (net_active != None) {
+    Atom type = None;
+    int format = 0;
+    unsigned long nitems = 0;
+    unsigned long bytes = 0;
+    unsigned char* data = nullptr;
+    if (XGetWindowProperty(dpy, xroot, net_active, 0, 1, False, XA_WINDOW, &type, &format, &nitems,
+                           &bytes, &data) == Success &&
+        data != nullptr) {
+      if (nitems == 1) {
+        active = *reinterpret_cast<Window*>(data);
+      }
+      XFree(data);
     }
   }
-  g_list_free(children);
-  return focus != nullptr ? focus : root;
+  if (active == 0) {
+    Window focus = 0;
+    int revert = 0;
+    XGetInputFocus(dpy, &focus, &revert);
+    if (focus != None && focus != PointerRoot) {
+      active = focus;
+    }
+  }
+  if (active == 0) {
+    return root;
+  }
+  active = toplevel_frame(dpy, active, xroot);
+  GdkWindow* found = gdk_x11_window_lookup_for_display(display, active);
+  if (found != nullptr) {
+    return found;
+  }
+  return gdk_x11_window_foreign_new_for_display(display, active);
 }
 
 }  // namespace
 
 LoadedImage capture_screenshot(ScreenshotKind kind, int delay_ms, Rect region) {
   LoadedImage out;
-  if (delay_ms > 0) {
-    g_usleep(static_cast<gulong>(delay_ms) * 1000u);
-  }
+  (void)delay_ms;
   GdkDisplay* display = gdk_display_get_default();
   if (display == nullptr) {
     out.error = "No display";
@@ -78,8 +125,14 @@ LoadedImage capture_screenshot(ScreenshotKind kind, int delay_ms, Rect region) {
   int w = sw;
   int h = sh;
   GdkWindow* src = root;
+  int src_x = 0;
+  int src_y = 0;
   if (kind == ScreenshotKind::ActiveWindow) {
     src = focused_window();
+    if (src == nullptr) {
+      src = root;
+    }
+    gdk_window_get_origin(src, &src_x, &src_y);
     w = gdk_window_get_width(src);
     h = gdk_window_get_height(src);
   } else if (kind == ScreenshotKind::Region) {
@@ -96,13 +149,142 @@ LoadedImage capture_screenshot(ScreenshotKind kind, int delay_ms, Rect region) {
     out.error = "Image is larger than 16384 on a side";
     return out;
   }
-  GdkPixbuf* pixbuf = gdk_pixbuf_get_from_window(src, x, y, w, h);
+  GdkPixbuf* pixbuf = gdk_pixbuf_get_from_window(kind == ScreenshotKind::ActiveWindow ? src : root,
+                                                 kind == ScreenshotKind::ActiveWindow ? 0 : x,
+                                                 kind == ScreenshotKind::ActiveWindow ? 0 : y, w, h);
+  (void)src_x;
+  (void)src_y;
   copy_pixbuf(pixbuf, out);
   if (pixbuf != nullptr) {
     g_object_unref(pixbuf);
   }
   out.layer_name = "Screenshot";
   return out;
+}
+
+bool select_screen_region(Rect& out) {
+  out = {};
+  GdkDisplay* display = gdk_display_get_default();
+  if (display == nullptr) {
+    return false;
+  }
+  GdkScreen* screen = gdk_display_get_default_screen(display);
+  GdkWindow* root = gdk_screen_get_root_window(screen);
+  const int sw = gdk_window_get_width(root);
+  const int sh = gdk_window_get_height(root);
+
+  GtkWidget* win = gtk_window_new(GTK_WINDOW_POPUP);
+  gtk_window_set_decorated(GTK_WINDOW(win), FALSE);
+  gtk_window_set_skip_taskbar_hint(GTK_WINDOW(win), TRUE);
+  gtk_widget_set_app_paintable(win, TRUE);
+  gtk_window_move(GTK_WINDOW(win), 0, 0);
+  gtk_window_resize(GTK_WINDOW(win), sw, sh);
+  gtk_widget_add_events(win, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK |
+                                 GDK_POINTER_MOTION_MASK | GDK_KEY_PRESS_MASK);
+  gtk_widget_set_can_focus(win, TRUE);
+
+  struct State {
+    int x0 = 0;
+    int y0 = 0;
+    int x1 = 0;
+    int y1 = 0;
+    bool dragging = false;
+    bool done = false;
+    bool ok = false;
+    GtkWidget* win = nullptr;
+  } state;
+  state.win = win;
+
+  gtk_widget_set_opacity(win, 0.25);
+  g_signal_connect(win, "draw", G_CALLBACK(+[](GtkWidget* widget, cairo_t* cr, gpointer data) -> gboolean {
+                     auto* st = static_cast<State*>(data);
+                     cairo_set_source_rgba(cr, 0, 0, 0, 0.35);
+                     cairo_paint(cr);
+                     if (st->dragging) {
+                       const int x = std::min(st->x0, st->x1);
+                       const int y = std::min(st->y0, st->y1);
+                       const int w = std::abs(st->x1 - st->x0);
+                       const int h = std::abs(st->y1 - st->y0);
+                       cairo_set_source_rgba(cr, 1, 1, 1, 0.9);
+                       cairo_set_line_width(cr, 1);
+                       cairo_rectangle(cr, x + 0.5, y + 0.5, w, h);
+                       cairo_stroke(cr);
+                     }
+                     (void)widget;
+                     return FALSE;
+                   }),
+                   &state);
+  g_signal_connect(win, "button-press-event",
+                   G_CALLBACK(+[](GtkWidget*, GdkEventButton* event, gpointer data) -> gboolean {
+                     auto* st = static_cast<State*>(data);
+                     if (event->button != 1) {
+                       st->done = true;
+                       st->ok = false;
+                       gtk_main_quit();
+                       return TRUE;
+                     }
+                     st->dragging = true;
+                     st->x0 = st->x1 = static_cast<int>(event->x_root);
+                     st->y0 = st->y1 = static_cast<int>(event->y_root);
+                     return TRUE;
+                   }),
+                   &state);
+  g_signal_connect(win, "motion-notify-event",
+                   G_CALLBACK(+[](GtkWidget* widget, GdkEventMotion* event, gpointer data) -> gboolean {
+                     auto* st = static_cast<State*>(data);
+                     if (!st->dragging) {
+                       return TRUE;
+                     }
+                     st->x1 = static_cast<int>(event->x_root);
+                     st->y1 = static_cast<int>(event->y_root);
+                     gtk_widget_queue_draw(widget);
+                     return TRUE;
+                   }),
+                   &state);
+  g_signal_connect(win, "button-release-event",
+                   G_CALLBACK(+[](GtkWidget*, GdkEventButton* event, gpointer data) -> gboolean {
+                     auto* st = static_cast<State*>(data);
+                     if (event->button != 1 || !st->dragging) {
+                       return TRUE;
+                     }
+                     st->x1 = static_cast<int>(event->x_root);
+                     st->y1 = static_cast<int>(event->y_root);
+                     st->dragging = false;
+                     st->done = true;
+                     st->ok = std::abs(st->x1 - st->x0) >= 1 && std::abs(st->y1 - st->y0) >= 1;
+                     gtk_main_quit();
+                     return TRUE;
+                   }),
+                   &state);
+  g_signal_connect(win, "key-press-event",
+                   G_CALLBACK(+[](GtkWidget*, GdkEventKey* event, gpointer data) -> gboolean {
+                     auto* st = static_cast<State*>(data);
+                     if (event->keyval == GDK_KEY_Escape) {
+                       st->done = true;
+                       st->ok = false;
+                       gtk_main_quit();
+                     }
+                     return TRUE;
+                   }),
+                   &state);
+
+  gtk_widget_show_all(win);
+  gtk_window_present(GTK_WINDOW(win));
+  gtk_widget_grab_focus(win);
+  GdkSeat* seat = gdk_display_get_default_seat(display);
+  gdk_seat_grab(seat, gtk_widget_get_window(win), GDK_SEAT_CAPABILITY_ALL, TRUE, nullptr, nullptr,
+                nullptr, nullptr);
+  gtk_main();
+  gdk_seat_ungrab(seat);
+  gtk_widget_destroy(win);
+  if (!state.ok) {
+    return false;
+  }
+  out.x = std::min(state.x0, state.x1);
+  out.y = std::min(state.y0, state.y1);
+  out.w = std::abs(state.x1 - state.x0);
+  out.h = std::abs(state.y1 - state.y0);
+  return out.w > 0 && out.h > 0;
 }
 
 }  // namespace lundukepaint

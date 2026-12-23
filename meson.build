@@ -26,6 +26,7 @@ pugixml_dep = dependency('pugixml')
 zlib_dep = dependency('zlib')
 pangocairo_dep = dependency('pangocairo')
 libwebp_dep = dependency('libwebp')
+x11_dep = dependency('x11')
 
 gnome = import('gnome')
 lunduke_paint_resources = gnome.compile_resources(
@@ -134,7 +135,7 @@ executable(
   files('src/main.cpp'),
   lunduke_paint_app_sources,
   lunduke_paint_resources,
-  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep],
+  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, x11_dep],
   include_directories: lunduke_paint_inc,
   link_with: lunduke_paint_core,
   install: true,
@@ -209,7 +210,7 @@ bench_viewport = executable(
         'src/tools/selection_xform.cpp', 'src/tools/tool.cpp'),
   include_directories: lunduke_paint_inc,
   link_with: lunduke_paint_core,
-  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep],
+  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep, x11_dep],
   install: false,
 )
 
@@ -278,7 +279,7 @@ test_review_r17_ui = executable(
   lunduke_paint_resources,
   include_directories: lunduke_paint_inc,
   link_with: lunduke_paint_core,
-  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep],
+  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep, x11_dep],
   install: false,
 )
 test('review_r17_ui', test_review_r17_ui, timeout: 120)
@@ -406,7 +407,7 @@ test_review_r3 = executable(
   ),
   include_directories: lunduke_paint_inc,
   link_with: lunduke_paint_core,
-  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep],
+  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep, x11_dep],
   cpp_args: ['-DREVIEW_R3_SOURCE="@0@"'.format(meson.project_source_root())],
   install: false,
 )
@@ -436,7 +437,7 @@ test_review_r4 = executable(
   ),
   include_directories: lunduke_paint_inc,
   link_with: lunduke_paint_core,
-  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep],
+  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep, x11_dep],
   install: false,
 )
 test('review_r4', test_review_r4)
@@ -454,7 +455,7 @@ test_review_r5 = executable(
   ),
   include_directories: lunduke_paint_inc,
   link_with: lunduke_paint_core,
-  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep],
+  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep, x11_dep],
   install: false,
 )
 test('review_r5', test_review_r5)
@@ -586,7 +587,7 @@ test_review_r15_ui = executable(
   lunduke_paint_resources,
   include_directories: lunduke_paint_inc,
   link_with: lunduke_paint_core,
-  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep],
+  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep, x11_dep],
   install: false,
 )
 test('review_r15_ui', test_review_r15_ui, timeout: 120)
@@ -600,7 +601,7 @@ test_review_r7_ui = executable(
   lunduke_paint_resources,
   include_directories: lunduke_paint_inc,
   link_with: lunduke_paint_core,
-  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep],
+  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep, x11_dep],
   install: false,
 )
 test('review_r7_ui', test_review_r7_ui)
@@ -692,7 +693,7 @@ test_min_height = executable(
   lunduke_paint_resources,
   include_directories: lunduke_paint_inc,
   link_with: lunduke_paint_core,
-  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep],
+  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep, x11_dep],
   install: false,
 )
 test('min_height', test_min_height)
@@ -718,7 +719,7 @@ test_review_095_2_ui = executable(
   lunduke_paint_resources,
   include_directories: lunduke_paint_inc,
   link_with: lunduke_paint_core,
-  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep],
+  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep, x11_dep],
   install: false,
 )
 test('review_095_2_ui', test_review_095_2_ui, timeout: 120)

@@ -116,9 +116,6 @@ ColorsPanel::ColorsPanel()
   hint_.set_ellipsize(Pango::ELLIPSIZE_END);
   hint_.get_style_context()->add_class("dim-label");
 
-  pack_start(palette_grid_, Gtk::PACK_SHRINK);
-  pack_start(custom_label_, Gtk::PACK_SHRINK);
-  pack_start(custom_row_, Gtk::PACK_SHRINK);
   preset_.append("LCOS default");
   for (int i = 0; i < retro_palette_count(); ++i) {
     preset_.append(retro_palette_at(i).name);
@@ -158,6 +155,13 @@ ColorsPanel::ColorsPanel()
   palette_actions_.pack_start(extract_btn_, Gtk::PACK_SHRINK);
   pack_start(preset_, Gtk::PACK_SHRINK);
   pack_start(palette_actions_, Gtk::PACK_SHRINK);
+  palette_scroll_.set_policy(Gtk::POLICY_NEVER, Gtk::POLICY_AUTOMATIC);
+  palette_scroll_.set_min_content_height(72);
+  palette_scroll_.set_max_content_height(140);
+  palette_scroll_.add(palette_grid_);
+  pack_start(palette_scroll_, Gtk::PACK_SHRINK);
+  pack_start(custom_label_, Gtk::PACK_SHRINK);
+  pack_start(custom_row_, Gtk::PACK_SHRINK);
   pack_start(hint_, Gtk::PACK_SHRINK);
 
   palette_.assign(kShadePalette, kShadePalette + kCols * kRows);
@@ -200,12 +204,12 @@ void ColorsPanel::set_palette(const std::vector<Color>& colors) {
     restore_default_palette();
     return;
   }
-  queue_all_draws();
+  build_palette_grid();
 }
 
 void ColorsPanel::restore_default_palette() {
   palette_.assign(kShadePalette, kShadePalette + kCols * kRows);
-  queue_all_draws();
+  build_palette_grid();
 }
 
 void ColorsPanel::set_colors(Color fg, Color bg) {
@@ -215,17 +219,20 @@ void ColorsPanel::set_colors(Color fg, Color bg) {
 }
 
 void ColorsPanel::build_palette_grid() {
+  const std::vector<Gtk::Widget*> kids = palette_grid_.get_children();
+  for (Gtk::Widget* child : kids) {
+    palette_grid_.remove(*child);
+  }
   palette_areas_.clear();
-  // Column-major: each column is one hue, row 0 = lightest.
-  for (int col = 0; col < kCols; ++col) {
-    for (int row = 0; row < kRows; ++row) {
-      const int index = col * kRows + row;
-      auto* area = make_swatch(SlotKind::Palette, index, "Palette color");
-      palette_grid_.attach(*area, col, row, 1, 1);
-      palette_areas_.push_back(area);
-    }
+  const int count = std::max(1, static_cast<int>(palette_.size()));
+  const int cols = count <= 45 ? std::min(kCols, count) : 16;
+  for (int i = 0; i < count; ++i) {
+    auto* area = make_swatch(SlotKind::Palette, i, "Palette color");
+    palette_grid_.attach(*area, i % cols, i / cols, 1, 1);
+    palette_areas_.push_back(area);
   }
   palette_grid_.show_all();
+  palette_scroll_.show_all();
 }
 
 void ColorsPanel::rebuild_custom_row() {

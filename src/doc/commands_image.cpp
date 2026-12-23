@@ -56,11 +56,35 @@ std::unique_ptr<LayerBufferCommand> LayerBufferCommand::from_buffers(
   return cmd;
 }
 
+std::unique_ptr<LayerBufferCommand> LayerBufferCommand::from_layer(
+    std::string name, int layer_index, int old_w, int old_h, int old_ox, int old_oy,
+    const std::uint8_t* old_px, int old_stride, int new_w, int new_h, int new_ox, int new_oy,
+    const std::uint8_t* new_px, int new_stride) {
+  auto cmd = from_buffers(std::move(name), old_w, old_h, old_px, old_stride, new_w, new_h, new_px,
+                          new_stride, layer_index);
+  cmd->layer_only_ = true;
+  cmd->old_ox_ = old_ox;
+  cmd->old_oy_ = old_oy;
+  cmd->new_ox_ = new_ox;
+  cmd->new_oy_ = new_oy;
+  return cmd;
+}
+
 void LayerBufferCommand::apply(Document& document) {
+  if (layer_only_) {
+    document.replace_layer_pixels(layer_index_, new_w_, new_h_, new_ox_, new_oy_, new_px_.data(),
+                                  new_w_ * 4);
+    return;
+  }
   document.replace_active_buffer(new_w_, new_h_, new_px_.data(), new_w_ * 4);
 }
 
 void LayerBufferCommand::undo(Document& document) {
+  if (layer_only_) {
+    document.replace_layer_pixels(layer_index_, old_w_, old_h_, old_ox_, old_oy_, old_px_.data(),
+                                  old_w_ * 4);
+    return;
+  }
   document.replace_active_buffer(old_w_, old_h_, old_px_.data(), old_w_ * 4);
 }
 

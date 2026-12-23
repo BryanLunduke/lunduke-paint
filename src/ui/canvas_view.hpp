@@ -147,6 +147,7 @@ private:
   void draw_canvas_edge(const Cairo::RefPtr<Cairo::Context>& cr, int ox, int oy, int dw, int dh);
   void draw_fatbits(const Cairo::RefPtr<Cairo::Context>& cr);
   bool fatbits_hit(double widget_x, double widget_y) const;
+  bool fatbits_close_hit(double widget_x, double widget_y) const;
   void draw_pointer_outline(const Cairo::RefPtr<Cairo::Context>& cr, int ox, int oy);
   void queue_pointer_outline(double cx, double cy);
   void autoscroll_while_drawing(double area_x, double area_y, guint state);

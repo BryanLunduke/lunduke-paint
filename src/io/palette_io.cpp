@@ -69,6 +69,11 @@ PaletteFile load_gpl(const std::string& path) {
     c.b = static_cast<std::uint8_t>(std::clamp(b, 0, 255));
     c.a = 255;
     out.colors.push_back(c);
+    if (static_cast<int>(out.colors.size()) > kMaxPaletteColors) {
+      out.colors.clear();
+      out.error = "Palette has more than 256 colors";
+      return out;
+    }
   }
   if (out.colors.empty()) {
     out.error = "Palette has no colors";
@@ -95,6 +100,10 @@ PaletteFile load_pal(const std::string& path) {
   int count = 0;
   if (!std::getline(in, line) || !(std::istringstream(trim(line)) >> count) || count < 1) {
     out.error = "Palette has no colors";
+    return out;
+  }
+  if (count > kMaxPaletteColors) {
+    out.error = "Palette has more than 256 colors";
     return out;
   }
   for (int i = 0; i < count && std::getline(in, line); ++i) {

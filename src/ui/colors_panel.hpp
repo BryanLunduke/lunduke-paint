@@ -11,6 +11,7 @@
 #include <gtkmm/drawingarea.h>
 #include <gtkmm/grid.h>
 #include <gtkmm/label.h>
+#include <gtkmm/scrolledwindow.h>
 #include <vector>
 
 namespace lundukepaint {
@@ -52,6 +53,7 @@ private:
   Color slot_color(SlotKind kind, int index) const;
   bool color_matches_fg(Color c) const;
 
+  Gtk::ScrolledWindow palette_scroll_;
   Gtk::Grid palette_grid_;
   Gtk::Label custom_label_;
   Gtk::Box custom_row_;

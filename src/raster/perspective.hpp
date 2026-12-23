@@ -21,6 +21,9 @@ struct Quad {
 SampledPixels perspective_warp_nearest(const std::uint8_t* src, int width, int height, int stride,
                                        const std::uint8_t* coverage, const Quad& dest);
 
+// False when the quad is collapsed, collinear, self-intersecting, or has no area.
+bool perspective_quad_valid(const Quad& dest);
+
 }  // namespace lundukepaint
 
 #endif

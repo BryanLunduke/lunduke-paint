@@ -18,7 +18,10 @@ int pixel_font_height(PixelFont font);
 // Rasterize ASCII/Latin-1 text with a built-in bitmap font. Scale is an
 // integer pixel multiplier (1 = native). Returns false when nothing was drawn.
 bool render_pixel_font(const std::string& text, PixelFont font, int scale, Color color,
-                       std::vector<std::uint8_t>& rgba, int& width, int& height);
+                       std::vector<std::uint8_t>& rgba, int& width, int& height, int wrap_px = 0);
+
+// Grow the bitmap by `pad` transparent pixels on every side.
+void pad_rgba(std::vector<std::uint8_t>& rgba, int& width, int& height, int pad);
 
 // Hard outline around opaque pixels. radius is 1 or 2.
 void outline_rgba(std::vector<std::uint8_t>& rgba, int width, int height, int radius, Color outline);

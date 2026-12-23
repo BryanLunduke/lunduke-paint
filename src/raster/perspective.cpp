@@ -78,12 +78,50 @@ bool invert_homography(const Quad& dest, int src_w, int src_h, double h[9]) {
   return true;
 }
 
+double cross(double ax, double ay, double bx, double by, double cx, double cy) {
+  return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+}
+
+bool segments_intersect(double ax, double ay, double bx, double by, double cx, double cy, double dx,
+                        double dy) {
+  const double c1 = cross(ax, ay, bx, by, cx, cy);
+  const double c2 = cross(ax, ay, bx, by, dx, dy);
+  const double c3 = cross(cx, cy, dx, dy, ax, ay);
+  const double c4 = cross(cx, cy, dx, dy, bx, by);
+  return (c1 * c2 < 0.0) && (c3 * c4 < 0.0);
+}
+
 }  // namespace
+
+bool perspective_quad_valid(const Quad& dest) {
+  double area = 0;
+  for (int i = 0; i < 4; ++i) {
+    const int j = (i + 1) % 4;
+    area += dest.x[i] * dest.y[j] - dest.x[j] * dest.y[i];
+  }
+  if (std::fabs(area) < 1.0) {
+    return false;
+  }
+  for (int i = 0; i < 4; ++i) {
+    const int j = (i + 1) % 4;
+    const int k = (i + 2) % 4;
+    if (std::fabs(cross(dest.x[i], dest.y[i], dest.x[j], dest.y[j], dest.x[k], dest.y[k])) < 1e-6) {
+      return false;
+    }
+  }
+  if (segments_intersect(dest.x[0], dest.y[0], dest.x[1], dest.y[1], dest.x[2], dest.y[2], dest.x[3],
+                         dest.y[3]) ||
+      segments_intersect(dest.x[1], dest.y[1], dest.x[2], dest.y[2], dest.x[3], dest.y[3], dest.x[0],
+                         dest.y[0])) {
+    return false;
+  }
+  return true;
+}
 
 SampledPixels perspective_warp_nearest(const std::uint8_t* src, int width, int height, int stride,
                                        const std::uint8_t* coverage, const Quad& dest) {
   SampledPixels out;
-  if (src == nullptr || width < 1 || height < 1) {
+  if (src == nullptr || width < 1 || height < 1 || !perspective_quad_valid(dest)) {
     return out;
   }
   double minx = dest.x[0];
@@ -112,6 +150,10 @@ SampledPixels perspective_warp_nearest(const std::uint8_t* src, int width, int h
 
   double h[9];
   if (!invert_homography(dest, width, height, h)) {
+    out.width = 0;
+    out.height = 0;
+    out.rgba.clear();
+    out.coverage.clear();
     return out;
   }
 

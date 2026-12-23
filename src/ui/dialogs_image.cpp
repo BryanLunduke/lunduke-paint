@@ -107,22 +107,32 @@ ScaleImageDialog::ScaleImageDialog(Gtk::Window& parent, int width, int height)
   scale2x_.set_group(group);
   scale3x_.set_group(group);
   nearest_.set_active(true);
-  scale2x_.signal_toggled().connect([this]() {
+  auto lock_pixel_scale = [this]() {
+    const bool locked = scale2x_.get_active() || scale3x_.get_active();
+    width_.set_sensitive(!locked);
+    height_.set_sensitive(!locked);
+    keep_aspect_.set_sensitive(!locked);
+  };
+  scale2x_.signal_toggled().connect([this, lock_pixel_scale]() {
     if (scale2x_.get_active()) {
       updating_ = true;
       width_.set_value(orig_w_ * 2);
       height_.set_value(orig_h_ * 2);
       updating_ = false;
     }
+    lock_pixel_scale();
   });
-  scale3x_.signal_toggled().connect([this]() {
+  scale3x_.signal_toggled().connect([this, lock_pixel_scale]() {
     if (scale3x_.get_active()) {
       updating_ = true;
       width_.set_value(orig_w_ * 3);
       height_.set_value(orig_h_ * 3);
       updating_ = false;
     }
+    lock_pixel_scale();
   });
+  nearest_.signal_toggled().connect([lock_pixel_scale]() { lock_pixel_scale(); });
+  bilinear_.signal_toggled().connect([lock_pixel_scale]() { lock_pixel_scale(); });
 
   width_.signal_value_changed().connect(sigc::mem_fun(*this, &ScaleImageDialog::on_width_changed));
   height_.signal_value_changed().connect(sigc::mem_fun(*this, &ScaleImageDialog::on_height_changed));

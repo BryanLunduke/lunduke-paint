@@ -13,6 +13,10 @@ bool encode_webp_memory(const std::uint8_t* rgba, int width, int height, int str
     error = "Nothing to save";
     return false;
   }
+  if (width > 16383 || height > 16383) {
+    error = "WebP images cannot be larger than 16383 pixels on a side";
+    return false;
+  }
   if (quality < 1) {
     quality = 1;
   }

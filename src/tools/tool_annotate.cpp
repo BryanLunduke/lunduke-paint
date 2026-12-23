@@ -4,6 +4,7 @@
 #include "tools/rail_options.hpp"
 
 #include "doc/document.hpp"
+#include "doc/history.hpp"
 #include "doc/layer.hpp"
 #include "doc/selection.hpp"
 #include "raster/annotate.hpp"
@@ -171,6 +172,7 @@ public:
   void on_motion(CanvasEvent event) override { (void)event; }
   void on_release(CanvasEvent event) override { (void)event; }
   void on_cancel() override {}
+  void on_document_changed() override;
 
 private:
   int next_ = 1;
@@ -227,7 +229,20 @@ void StampTool::on_press(CanvasEvent event) {
                     fill, ink, &dirty);
   clip_rect_to_selection(tool, active, dirty, host_->document().selection());
   commit_preview("Number stamp", dirty);
-  ++next_;
+  on_document_changed();
+}
+
+void StampTool::on_document_changed() {
+  int n = 1;
+  if (host_ != nullptr) {
+    const History& history = host_->document().history();
+    for (int i = 0; i <= history.index(); ++i) {
+      if (history.name_at(i) == "Number stamp") {
+        ++n;
+      }
+    }
+  }
+  next_ = n;
   if (readout_ != nullptr) {
     readout_->set_text(std::to_string(next_));
   }
@@ -242,8 +257,12 @@ public:
   const char* id() const override { return id_; }
   const char* name() const override { return name_; }
   char shortcut() const override { return 0; }
-  const char* hint() const override { return "Speech bubble: drag the body, release to set the tail"; }
-  bool is_stroking() const override { return drawing_; }
+  const char* hint() const override {
+    return placing_tail_ ? "Speech bubble: drag or click to place the tail"
+                         : "Speech bubble: drag the body, then place the tail";
+  }
+  bool is_stroking() const override { return drawing_ || placing_tail_; }
+  bool has_uncommitted_preview() const override { return placing_tail_; }
   void set_shape_fill_mode(ShapeFillMode mode) override { fill_mode_ = mode; }
   void on_press(CanvasEvent event) override;
   void on_motion(CanvasEvent event) override;
@@ -256,10 +275,13 @@ private:
   bool finish();
 
   bool drawing_ = false;
+  bool placing_tail_ = false;
   int x0_ = 0;
   int y0_ = 0;
   int x1_ = 0;
   int y1_ = 0;
+  int tail_x_ = 0;
+  int tail_y_ = 0;
   unsigned button_ = 1;
   ShapeFillMode fill_mode_ = ShapeFillMode::Stroke;
   const char* id_ = "speech-bubble";
@@ -274,7 +296,15 @@ void SpeechBubbleTool::on_press(CanvasEvent event) {
   if (host_ == nullptr || !ensure_editable() || !commit_float_or_stop()) {
     return;
   }
+  if (placing_tail_) {
+    tail_x_ = static_cast<int>(std::floor(event.x));
+    tail_y_ = static_cast<int>(std::floor(event.y));
+    preview(x1_, y1_);
+    finish();
+    return;
+  }
   drawing_ = true;
+  placing_tail_ = false;
   button_ = event.button;
   x0_ = static_cast<int>(std::floor(event.x));
   y0_ = static_cast<int>(std::floor(event.y));
@@ -286,6 +316,12 @@ void SpeechBubbleTool::on_press(CanvasEvent event) {
 }
 
 void SpeechBubbleTool::on_motion(CanvasEvent event) {
+  if (placing_tail_) {
+    tail_x_ = static_cast<int>(std::floor(event.x));
+    tail_y_ = static_cast<int>(std::floor(event.y));
+    preview(x1_, y1_);
+    return;
+  }
   if (!drawing_) {
     return;
   }
@@ -293,15 +329,26 @@ void SpeechBubbleTool::on_motion(CanvasEvent event) {
 }
 
 void SpeechBubbleTool::on_release(CanvasEvent event) {
+  if (placing_tail_) {
+    return;
+  }
   if (!drawing_) {
     return;
   }
   preview(static_cast<int>(std::floor(event.x)), static_cast<int>(std::floor(event.y)));
-  finish();
+  drawing_ = false;
+  placing_tail_ = true;
+  const int left = std::min(x0_, x1_);
+  const int right = std::max(x0_, x1_);
+  const int bottom = std::max(y0_, y1_);
+  tail_x_ = (left + right) / 2;
+  tail_y_ = bottom + std::max(8, (bottom - std::min(y0_, y1_)) / 4);
+  preview(x1_, y1_);
 }
 
 void SpeechBubbleTool::on_cancel() {
   drawing_ = false;
+  placing_tail_ = false;
   if (host_ != nullptr) {
     host_->document().layers().clear_tool_layer();
     host_->invalidate_canvas(dirty_);
@@ -311,7 +358,10 @@ void SpeechBubbleTool::on_cancel() {
 }
 
 bool SpeechBubbleTool::on_commit() {
-  return drawing_ ? finish() : false;
+  if (placing_tail_ || drawing_) {
+    return finish();
+  }
+  return false;
 }
 
 void SpeechBubbleTool::preview(int x1, int y1) {
@@ -327,13 +377,15 @@ void SpeechBubbleTool::preview(int x1, int y1) {
   const int top = std::min(y0_, y1_);
   const int right = std::max(x0_, x1_);
   const int bottom = std::max(y0_, y1_);
-  const int tail_x = x1_;
-  const int tail_y = bottom + std::max(8, (bottom - top) / 4);
+  if (!placing_tail_) {
+    tail_x_ = x1;
+    tail_y_ = y1;
+  }
   Rect stroke{};
   draw_speech_bubble(tool.pixels(), tool.width(), tool.height(), tool.stride(),
                      left - active.offset_x(), top - active.offset_y(), right - active.offset_x(),
-                     bottom - active.offset_y(), tail_x - active.offset_x(),
-                     tail_y - active.offset_y(), stroke_px(), 8, stroke_color(button_), fill_mode_,
+                     bottom - active.offset_y(), tail_x_ - active.offset_x(),
+                     tail_y_ - active.offset_y(), stroke_px(), 8, stroke_color(button_), fill_mode_,
                      &stroke);
   clip_rect_to_selection(tool, active, stroke, host_->document().selection());
   dirty_ = stroke;
@@ -347,6 +399,7 @@ bool SpeechBubbleTool::finish() {
   }
   const bool ok = commit_preview("Speech bubble", dirty_);
   drawing_ = false;
+  placing_tail_ = false;
   dirty_ = {};
   return ok;
 }

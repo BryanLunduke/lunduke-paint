@@ -833,7 +833,7 @@ bool CanvasView::on_area_button_press(GdkEventButton* event) {
     return false;
   }
   cancel_intro();
-  if (fatbits_hit(event->x, event->y)) {
+  if (fatbits_close_hit(event->x, event->y)) {
     set_fatbits(false);
     return true;
   }
@@ -1569,11 +1569,15 @@ void CanvasView::draw_fatbits(const Cairo::RefPtr<Cairo::Context>& cr) {
     return;
   }
   const int box = 96;
-  const Gtk::Allocation alloc = area_.get_allocation();
+  const auto hadj = get_hadjustment();
+  const auto vadj = get_vadjustment();
+  const int view_x = hadj ? static_cast<int>(hadj->get_value()) : 0;
+  const int view_y = vadj ? static_cast<int>(vadj->get_value()) : 0;
+  const int view_w = hadj ? static_cast<int>(hadj->get_page_size()) : area_.get_allocated_width();
   fatbits_w_ = box + 4;
   fatbits_h_ = box + 4;
-  fatbits_x_ = std::max(4, alloc.get_width() - fatbits_w_ - 8);
-  fatbits_y_ = 8;
+  fatbits_x_ = view_x + std::max(4, view_w - fatbits_w_ - 8);
+  fatbits_y_ = view_y + 8;
   int cx = canvas_width() / 2;
   int cy = canvas_height() / 2;
   if (has_pointer_) {
@@ -1612,7 +1616,21 @@ void CanvasView::draw_fatbits(const Cairo::RefPtr<Cairo::Context>& cr) {
   cr->set_source_rgba(1.0, 0.2, 0.2, 0.9);
   cr->rectangle(fatbits_x_ + 2 + half - 1, fatbits_y_ + 2 + half - 1, 3, 3);
   cr->stroke();
+  cr->set_source_rgb(0.95, 0.95, 0.95);
+  cr->set_line_width(1.0);
+  cr->move_to(fatbits_x_ + fatbits_w_ - 11, fatbits_y_ + 3);
+  cr->line_to(fatbits_x_ + fatbits_w_ - 3, fatbits_y_ + 11);
+  cr->move_to(fatbits_x_ + fatbits_w_ - 3, fatbits_y_ + 3);
+  cr->line_to(fatbits_x_ + fatbits_w_ - 11, fatbits_y_ + 11);
+  cr->stroke();
   cr->restore();
+}
+
+bool CanvasView::fatbits_close_hit(double widget_x, double widget_y) const {
+  if (!fatbits_hit(widget_x, widget_y)) {
+    return false;
+  }
+  return widget_x >= fatbits_x_ + fatbits_w_ - 14 && widget_y <= fatbits_y_ + 14;
 }
 
 void CanvasView::rebuild_ants() {

@@ -530,15 +530,11 @@ bool Document::paste_as_new_layer(int w, int h, const std::uint8_t* rgba) {
   snap.locked = false;
   snap.opacity = 1.0f;
   snap.blend = BlendMode::Normal;
-  snap.width = width_;
-  snap.height = height_;
-  snap.pixels.assign(static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_) * 4, 0);
-  const int cw = std::min(w, width_);
-  const int ch = std::min(h, height_);
-  for (int y = 0; y < ch; ++y) {
-    std::memcpy(snap.pixels.data() + static_cast<std::size_t>(y) * width_ * 4,
-                rgba + static_cast<std::size_t>(y) * w * 4, static_cast<std::size_t>(cw) * 4);
-  }
+  snap.width = w;
+  snap.height = h;
+  snap.offset_x = 0;
+  snap.offset_y = 0;
+  snap.pixels.assign(rgba, rgba + static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
   commit(std::make_unique<AddLayerCommand>(layers_.active_index() + 1, std::move(snap),
                                            "Paste as new layer"));
   return true;
@@ -692,6 +688,17 @@ std::unique_ptr<Document> Document::from_masked_paste(int width, int height, con
     }
   }
   return doc;
+}
+
+void Document::replace_layer_pixels(int index, int width, int height, int offset_x, int offset_y,
+                                    const std::uint8_t* rgba, int stride) {
+  if (index < 0 || index >= layers_.count()) {
+    return;
+  }
+  layers_.at(index).set_pixels(width, height, rgba, stride);
+  layers_.at(index).set_offset(offset_x, offset_y);
+  notify_invalidated(Rect{0, 0, width_, height_});
+  notify_changed();
 }
 
 void Document::replace_active_buffer(int width, int height, const std::uint8_t* rgba, int stride) {

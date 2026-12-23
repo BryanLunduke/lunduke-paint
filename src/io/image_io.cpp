@@ -543,7 +543,8 @@ LoadedImage load_flat_image(const std::string& path) {
 
 bool save_flat_image(const std::string& path, ImageFormat format, const std::uint8_t* rgba,
                      int width, int height, int stride, int jpeg_quality, std::string& error,
-                     const GifProgress& gif_progress) {
+                     const GifProgress& gif_progress, bool webp_lossless, int webp_quality,
+                     const int* ico_sizes, int ico_count) {
   if (rgba == nullptr || width < 1 || height < 1) {
     error = "Nothing to save";
     return false;
@@ -554,13 +555,15 @@ bool save_flat_image(const std::string& path, ImageFormat format, const std::uin
       return false;
     }
   } else if (format == ImageFormat::Webp) {
-    if (!encode_webp_memory(rgba, width, height, stride, jpeg_quality >= 100, jpeg_quality, encoded,
+    if (!encode_webp_memory(rgba, width, height, stride, webp_lossless, webp_quality, encoded,
                             error)) {
       return false;
     }
   } else if (format == ImageFormat::Ico) {
-    const int sizes[] = {16, 32, 48, 64, 128, 256};
-    if (!encode_ico_memory(rgba, width, height, stride, sizes, 6, encoded, error)) {
+    const int fallback[] = {16, 32, 48, 64, 128, 256};
+    const int* sizes = ico_sizes != nullptr && ico_count > 0 ? ico_sizes : fallback;
+    const int count = ico_sizes != nullptr && ico_count > 0 ? ico_count : 6;
+    if (!encode_ico_memory(rgba, width, height, stride, sizes, count, encoded, error)) {
       return false;
     }
   } else if (format == ImageFormat::Png || format == ImageFormat::Ora || format == ImageFormat::Unknown) {

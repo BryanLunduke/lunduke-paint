@@ -64,6 +64,9 @@ private:
   std::vector<std::uint8_t> shift_backup_;
   unsigned button_ = 1;
   Rect dirty_{};
+  std::vector<int> perfect_xs_;
+  std::vector<int> perfect_ys_;
+  std::vector<std::uint8_t> stroke_backup_;
 };
 
 Gtk::Widget* PencilTool::options_widget() {
@@ -136,6 +139,9 @@ void PencilTool::begin_stroke(CanvasEvent event) {
   shift_on_ = false;
   shift_backup_.clear();
   shift_dirty_ = {};
+  perfect_xs_.clear();
+  perfect_ys_.clear();
+  stroke_backup_.clear();
   button_ = event.button;
   last_x_ = snapped(event.x);
   last_y_ = snapped(event.y);
@@ -208,8 +214,15 @@ void PencilTool::stamp_to(int x, int y, bool shift) {
   const int y1 = y - active.offset_y();
   Rect stroke{};
   if (host_->pixel_perfect() && size == 1) {
-    stroke_pencil_perfect(tool.pixels(), tool.width(), tool.height(), tool.stride(), x0, y0, x1, y1,
-                          color, &stroke);
+    if (stroke_backup_.empty()) {
+      stroke_backup_.assign(tool.pixels(),
+                            tool.pixels() + static_cast<std::size_t>(tool.stride()) * tool.height());
+    }
+    append_bresenham(perfect_xs_, perfect_ys_, x0, y0, x1, y1);
+    std::memcpy(tool.pixels(), stroke_backup_.data(), stroke_backup_.size());
+    stamp_pixel_perfect_polyline(tool.pixels(), tool.width(), tool.height(), tool.stride(),
+                                 perfect_xs_, perfect_ys_, color, &stroke);
+    stroke = dirty_.empty() ? stroke : rect_union(dirty_, stroke);
   } else {
     stroke_pencil(tool.pixels(), tool.width(), tool.height(), tool.stride(), x0, y0, x1, y1, size,
                   color, &stroke);
@@ -232,6 +245,9 @@ bool PencilTool::finish_stroke() {
   drawing_ = false;
   shift_on_ = false;
   shift_backup_.clear();
+  stroke_backup_.clear();
+  perfect_xs_.clear();
+  perfect_ys_.clear();
   dirty_ = {};
   return true;
 }

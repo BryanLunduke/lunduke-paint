@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 
 namespace lundukepaint {
 namespace {
@@ -57,7 +58,20 @@ bool encode_ico_memory(const std::uint8_t* rgba, int width, int height, int stri
   for (int edge : edges) {
     std::vector<std::uint8_t> scaled(static_cast<std::size_t>(edge) * static_cast<std::size_t>(edge) * 4,
                                      0);
-    scale_nearest(rgba, width, height, stride, scaled.data(), edge, edge, edge * 4);
+    const double sx = static_cast<double>(edge) / static_cast<double>(width);
+    const double sy = static_cast<double>(edge) / static_cast<double>(height);
+    const double scale = std::min(sx, sy);
+    const int dw = std::max(1, static_cast<int>(width * scale + 0.5));
+    const int dh = std::max(1, static_cast<int>(height * scale + 0.5));
+    std::vector<std::uint8_t> fitted(static_cast<std::size_t>(dw) * static_cast<std::size_t>(dh) * 4, 0);
+    scale_nearest(rgba, width, height, stride, fitted.data(), dw, dh, dw * 4);
+    const int ox = (edge - dw) / 2;
+    const int oy = (edge - dh) / 2;
+    for (int y = 0; y < dh; ++y) {
+      std::memcpy(scaled.data() + (static_cast<std::size_t>(oy + y) * edge + ox) * 4,
+                  fitted.data() + static_cast<std::size_t>(y) * dw * 4,
+                  static_cast<std::size_t>(dw) * 4);
+    }
     std::vector<std::uint8_t> png;
     if (!encode_png_memory(scaled.data(), edge, edge, edge * 4, png, error)) {
       return false;

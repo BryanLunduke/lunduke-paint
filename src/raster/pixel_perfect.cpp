@@ -76,15 +76,34 @@ void pixel_perfect_filter(std::vector<int>& xs, std::vector<int>& ys) {
   ys.swap(oy);
 }
 
+void append_bresenham(std::vector<int>& xs, std::vector<int>& ys, int x0, int y0, int x1, int y1) {
+  std::vector<int> nx;
+  std::vector<int> ny;
+  collect_bresenham(x0, y0, x1, y1, nx, ny);
+  const std::size_t start = (!xs.empty() && !nx.empty()) ? 1 : 0;
+  for (std::size_t i = start; i < nx.size(); ++i) {
+    xs.push_back(nx[i]);
+    ys.push_back(ny[i]);
+  }
+}
+
+void stamp_pixel_perfect_polyline(std::uint8_t* rgba, int width, int height, int stride,
+                                  const std::vector<int>& xs, const std::vector<int>& ys, Color color,
+                                  Rect* dirty) {
+  std::vector<int> fx = xs;
+  std::vector<int> fy = ys;
+  pixel_perfect_filter(fx, fy);
+  for (std::size_t i = 0; i < fx.size(); ++i) {
+    stamp_square(rgba, width, height, stride, fx[i], fy[i], 1, color, dirty);
+  }
+}
+
 void stroke_pencil_perfect(std::uint8_t* rgba, int width, int height, int stride, int x0, int y0,
                            int x1, int y1, Color color, Rect* dirty) {
   std::vector<int> xs;
   std::vector<int> ys;
   collect_bresenham(x0, y0, x1, y1, xs, ys);
-  pixel_perfect_filter(xs, ys);
-  for (std::size_t i = 0; i < xs.size(); ++i) {
-    stamp_square(rgba, width, height, stride, xs[i], ys[i], 1, color, dirty);
-  }
+  stamp_pixel_perfect_polyline(rgba, width, height, stride, xs, ys, color, dirty);
 }
 
 }  // namespace lundukepaint

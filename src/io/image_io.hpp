@@ -114,7 +114,8 @@ using GifProgress = std::function<bool(int done, int total)>;
 
 bool save_flat_image(const std::string& path, ImageFormat format, const std::uint8_t* rgba,
                      int width, int height, int stride, int jpeg_quality, std::string& error,
-                     const GifProgress& gif_progress = {});
+                     const GifProgress& gif_progress = {}, bool webp_lossless = true,
+                     int webp_quality = 90, const int* ico_sizes = nullptr, int ico_count = 0);
 
 bool encode_png_memory(const std::uint8_t* rgba, int width, int height, int stride,
                        std::vector<std::uint8_t>& out, std::string& error);

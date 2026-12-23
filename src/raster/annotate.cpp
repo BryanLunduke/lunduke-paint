@@ -172,9 +172,32 @@ void draw_speech_bubble(std::uint8_t* rgba, int width, int height, int stride, i
   draw_rounded_rect(rgba, width, height, stride, x0, y0, x1, y1, thickness, radius, color, mode,
                     false, dirty);
   const int mx = (x0 + x1) / 2;
-  const int my = y1;
-  int xs[3] = {mx - std::max(4, (x1 - x0) / 8), mx + std::max(4, (x1 - x0) / 8), tx};
-  int ys[3] = {my - 1, my - 1, ty};
+  const int my = (y0 + y1) / 2;
+  int ax = mx;
+  int ay = y1;
+  int bx = mx;
+  int by = y1;
+  if (ty < y0) {
+    ay = y0;
+    by = y0;
+    ax = mx - std::max(4, (x1 - x0) / 8);
+    bx = mx + std::max(4, (x1 - x0) / 8);
+  } else if (tx < x0) {
+    ax = x0;
+    bx = x0;
+    ay = my - std::max(4, (y1 - y0) / 8);
+    by = my + std::max(4, (y1 - y0) / 8);
+  } else if (tx > x1) {
+    ax = x1;
+    bx = x1;
+    ay = my - std::max(4, (y1 - y0) / 8);
+    by = my + std::max(4, (y1 - y0) / 8);
+  } else {
+    ax = mx - std::max(4, (x1 - x0) / 8);
+    bx = mx + std::max(4, (x1 - x0) / 8);
+  }
+  int xs[3] = {ax, bx, tx};
+  int ys[3] = {ay, by, ty};
   draw_polygon(rgba, width, height, stride, xs, ys, 3, thickness, color, mode, false, dirty);
 }
 

@@ -326,6 +326,9 @@ private:
   bool save_blocks_input_{false};
   int spray_radius_{16};
   int jpeg_quality_{90};
+  int webp_quality_{90};
+  bool webp_lossless_{true};
+  std::vector<int> ico_sizes_;
   bool intro_played_{false};
   friend struct RecoveryIdle;
   struct RecoverySlot;

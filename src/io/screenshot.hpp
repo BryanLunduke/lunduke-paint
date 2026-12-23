@@ -13,6 +13,9 @@ enum class ScreenshotKind { WholeScreen, ActiveWindow, Region };
 // ActiveWindow uses the currently focused top-level when possible.
 LoadedImage capture_screenshot(ScreenshotKind kind, int delay_ms, Rect region = {});
 
+// Full-screen rubber-band picker. Escape or a right-click cancels.
+bool select_screen_region(Rect& out);
+
 }  // namespace lundukepaint
 
 #endif

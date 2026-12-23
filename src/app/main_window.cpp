@@ -1754,7 +1754,9 @@ bool MainWindow::save_to_path(const std::string& path, ImageFormat format, bool 
     };
   }
   const bool saved = save_flat_image(path, format, flat.data(), document().width(), document().height(),
-                                     document().width() * 4, jpeg_quality_, error, gif_progress);
+                                     document().width() * 4, jpeg_quality_, error, gif_progress,
+                                     webp_lossless_, webp_quality_, ico_sizes_.empty() ? nullptr : ico_sizes_.data(),
+                                     static_cast<int>(ico_sizes_.size()));
   if (show_progress) {
     save_blocks_input_ = false;
     canvas_.set_sensitive(true);
@@ -3413,6 +3415,8 @@ void MainWindow::apply_preferences() {
     play_intro();
   }
   canvas_.set_grid_threshold(prefs_.grid_threshold);
+  canvas_.set_fatbits(prefs_.fatbits);
+  pixel_perfect_ = prefs_.pixel_perfect;
   for (int i = 0; i < workspace_.count(); ++i) {
     workspace_.at(i).history().set_depth(prefs_.undo_limit);
     workspace_.at(i).history().set_byte_cap(suggested_undo_bytes());
@@ -4007,11 +4011,6 @@ void MainWindow::action_new_screenshot() {
   box->pack_start(region, Gtk::PACK_SHRINK);
   box->pack_start(*Gtk::manage(new Gtk::Label("Delay (seconds)")), Gtk::PACK_SHRINK);
   box->pack_start(delay, Gtk::PACK_SHRINK);
-  box->pack_start(*Gtk::manage(new Gtk::Label("Region X / Y / W / H")), Gtk::PACK_SHRINK);
-  box->pack_start(rx, Gtk::PACK_SHRINK);
-  box->pack_start(ry, Gtk::PACK_SHRINK);
-  box->pack_start(rw, Gtk::PACK_SHRINK);
-  box->pack_start(rh, Gtk::PACK_SHRINK);
   dialog.show_all();
   if (dialog.run() != Gtk::RESPONSE_OK) {
     return;
@@ -4023,9 +4022,52 @@ void MainWindow::action_new_screenshot() {
     kind = ScreenshotKind::Region;
   }
   hide();
-  LoadedImage shot = capture_screenshot(kind, delay.get_value_as_int() * 1000,
-                                        Rect{rx.get_value_as_int(), ry.get_value_as_int(),
-                                             rw.get_value_as_int(), rh.get_value_as_int()});
+  const int wait_ms = delay.get_value_as_int() * 1000;
+  if (wait_ms > 0) {
+    Gtk::Dialog countdown("Capturing screenshot", *this, true);
+    countdown.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
+    Gtk::Label tick;
+    countdown.get_content_area()->pack_start(tick, Gtk::PACK_SHRINK);
+    countdown.show_all();
+    int left = delay.get_value_as_int();
+    bool cancelled = false;
+    tick.set_text("Capturing in " + std::to_string(left) + "…");
+    countdown.signal_response().connect([&](int response) {
+      if (response == Gtk::RESPONSE_CANCEL) {
+        cancelled = true;
+      }
+    });
+    while (left > 0 && !cancelled) {
+      const gint64 until = g_get_monotonic_time() + 1000000;
+      while (g_get_monotonic_time() < until && !cancelled) {
+        while (Glib::MainContext::get_default()->pending()) {
+          Glib::MainContext::get_default()->iteration(false);
+        }
+        g_usleep(10000);
+      }
+      --left;
+      if (!cancelled) {
+        tick.set_text("Capturing in " + std::to_string(left) + "…");
+      }
+    }
+    countdown.hide();
+    if (cancelled) {
+      show();
+      present();
+      show_status("Screenshot cancelled");
+      return;
+    }
+  }
+  Rect picked{};
+  if (kind == ScreenshotKind::Region) {
+    if (!select_screen_region(picked)) {
+      show();
+      present();
+      show_status("Screenshot cancelled");
+      return;
+    }
+  }
+  LoadedImage shot = capture_screenshot(kind, 0, picked);
   show();
   present();
   if (!shot.ok()) {
@@ -4078,7 +4120,8 @@ void MainWindow::action_save_webp() {
   if (format_from_path(path) != ImageFormat::Webp) {
     path += ".webp";
   }
-  jpeg_quality_ = lossless.get_active() ? 100 : quality.get_value_as_int();
+  webp_lossless_ = lossless.get_active();
+  webp_quality_ = quality.get_value_as_int();
   if (!rebind_save_target()) {
     return;
   }
@@ -4090,6 +4133,37 @@ void MainWindow::action_save_webp() {
 
 void MainWindow::action_save_ico() {
   const SaveBinding binding(*this);
+  Gtk::Dialog sizes_dialog("ICO sizes", *this, true);
+  sizes_dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
+  sizes_dialog.add_button("_Continue", Gtk::RESPONSE_OK);
+  const int all_sizes[] = {16, 32, 48, 64, 128, 256};
+  Gtk::CheckButton checks[6];
+  const int src_edge = std::max(document().width(), document().height());
+  bool any_default = false;
+  for (int i = 0; i < 6; ++i) {
+    checks[i].set_label(std::to_string(all_sizes[i]) + "×" + std::to_string(all_sizes[i]));
+    const bool on = all_sizes[i] <= src_edge;
+    checks[i].set_active(on);
+    any_default = any_default || on;
+    sizes_dialog.get_content_area()->pack_start(checks[i], Gtk::PACK_SHRINK);
+  }
+  if (!any_default) {
+    checks[0].set_active(true);
+  }
+  sizes_dialog.show_all();
+  if (sizes_dialog.run() != Gtk::RESPONSE_OK) {
+    return;
+  }
+  ico_sizes_.clear();
+  for (int i = 0; i < 6; ++i) {
+    if (checks[i].get_active()) {
+      ico_sizes_.push_back(all_sizes[i]);
+    }
+  }
+  if (ico_sizes_.empty()) {
+    report_blocked("Choose at least one icon size");
+    return;
+  }
   Gtk::FileChooserDialog dialog(*this, "Save as ICO", Gtk::FILE_CHOOSER_ACTION_SAVE);
   dialog.set_do_overwrite_confirmation(true);
   dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
@@ -4117,11 +4191,15 @@ void MainWindow::action_save_ico() {
 
 void MainWindow::action_fatbits() {
   canvas_.set_fatbits(!canvas_.fatbits());
+  prefs_.fatbits = canvas_.fatbits();
+  prefs_.save();
   show_status(canvas_.fatbits() ? "FatBits preview on" : "FatBits preview off");
 }
 
 void MainWindow::action_pixel_perfect() {
   pixel_perfect_ = !pixel_perfect_;
+  prefs_.pixel_perfect = pixel_perfect_;
+  prefs_.save();
   show_status(pixel_perfect_ ? "Pixel-perfect pencil on" : "Pixel-perfect pencil off");
 }
 
@@ -4131,10 +4209,11 @@ void MainWindow::action_perspective() {
   }
   const bool has_sel = !document().selection().empty() && !document().selection().inverted();
   SelectionState before = document().selection().capture();
-  int src_w = document().width();
-  int src_h = document().height();
-  int origin_x = 0;
-  int origin_y = 0;
+  const Layer& active = document().layers().active_layer();
+  int src_w = active.width();
+  int src_h = active.height();
+  int origin_x = active.offset_x();
+  int origin_y = active.offset_y();
   if (has_sel) {
     if (!prepare_float_for_transform()) {
       return;
@@ -4175,6 +4254,14 @@ void MainWindow::action_perspective() {
     quad.x[i] = spins[i * 2].get_value();
     quad.y[i] = spins[i * 2 + 1].get_value();
   }
+  if (!perspective_quad_valid(quad)) {
+    if (has_sel && !before.floating && document().selection().floating()) {
+      document().selection().restore(before);
+      canvas_.invalidate_all();
+    }
+    report_blocked("Those corners do not make a usable perspective shape");
+    return;
+  }
   if (has_sel) {
     Selection& sel = document().selection();
     SampledPixels sampled =
@@ -4182,6 +4269,7 @@ void MainWindow::action_perspective() {
                                  sel.float_coverage(), quad);
     if (sampled.width < 1 || sampled.height < 1) {
       document().selection().restore(before);
+      report_blocked("Those corners do not make a usable perspective shape");
       return;
     }
     double minx = quad.x[0];
@@ -4201,36 +4289,20 @@ void MainWindow::action_perspective() {
   Layer& layer = document().layers().active_layer();
   SampledPixels sampled = perspective_warp_nearest(layer.pixels(), layer.width(), layer.height(),
                                                    layer.stride(), nullptr, quad);
-  if (sampled.width < 1) {
+  if (sampled.width < 1 || sampled.height < 1 || sampled.rgba.empty()) {
+    report_blocked("Those corners do not make a usable perspective shape");
     return;
   }
-  std::vector<std::uint8_t> dest(
-      static_cast<std::size_t>(document().width()) * document().height() * 4, 0);
-  const int dx = static_cast<int>(std::floor(std::min(std::min(quad.x[0], quad.x[1]),
-                                                     std::min(quad.x[2], quad.x[3]))));
-  const int dy = static_cast<int>(std::floor(std::min(std::min(quad.y[0], quad.y[1]),
-                                                     std::min(quad.y[2], quad.y[3]))));
-  for (int y = 0; y < sampled.height; ++y) {
-    const int ty = dy + y;
-    if (ty < 0 || ty >= document().height()) {
-      continue;
-    }
-    for (int x = 0; x < sampled.width; ++x) {
-      const int tx = dx + x;
-      if (tx < 0 || tx >= document().width()) {
-        continue;
-      }
-      const std::uint8_t* s =
-          sampled.rgba.data() + (static_cast<std::size_t>(y) * sampled.width + x) * 4;
-      std::uint8_t* d = dest.data() + (static_cast<std::size_t>(ty) * document().width() + tx) * 4;
-      d[0] = s[0];
-      d[1] = s[1];
-      d[2] = s[2];
-      d[3] = s[3];
-    }
-  }
-  commit_buffer_change("Perspective warp", document().width(), document().height(), dest.data(),
-                       document().width() * 4);
+  const int new_ox = static_cast<int>(std::floor(std::min(std::min(quad.x[0], quad.x[1]),
+                                                         std::min(quad.x[2], quad.x[3]))));
+  const int new_oy = static_cast<int>(std::floor(std::min(std::min(quad.y[0], quad.y[1]),
+                                                         std::min(quad.y[2], quad.y[3]))));
+  auto cmd = LayerBufferCommand::from_layer(
+      "Perspective warp", document().layers().active_index(), layer.width(), layer.height(),
+      layer.offset_x(), layer.offset_y(), layer.pixels(), layer.stride(), sampled.width,
+      sampled.height, new_ox, new_oy, sampled.rgba.data(), sampled.width * 4);
+  document().commit(std::move(cmd));
+  canvas_.invalidate_all();
 }
 
 void MainWindow::action_palette_load() {

@@ -20,6 +20,8 @@ public:
   int grid_threshold = 600;
   // Cursive howdy on a fresh empty canvas. Off unless the user asks.
   bool show_howdy = false;
+  bool fatbits = true;
+  bool pixel_perfect = false;
   std::vector<std::string> recent_files;
   std::vector<Pattern> custom_patterns;
 

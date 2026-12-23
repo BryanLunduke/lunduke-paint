@@ -124,6 +124,8 @@ public:
                                                      const std::uint8_t* rgba,
                                                      const std::uint8_t* coverage);
   void replace_active_buffer(int width, int height, const std::uint8_t* rgba, int stride);
+  void replace_layer_pixels(int index, int width, int height, int offset_x, int offset_y,
+                            const std::uint8_t* rgba, int stride);
   void replace_stack(int width, int height, std::vector<std::unique_ptr<Layer>> layers,
                      int active_index);
 

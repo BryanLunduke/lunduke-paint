@@ -16,6 +16,8 @@ struct PaletteFile {
   bool ok() const { return error.empty() && !colors.empty(); }
 };
 
+constexpr int kMaxPaletteColors = 256;
+
 PaletteFile load_gpl(const std::string& path);
 PaletteFile load_pal(const std::string& path);
 PaletteFile load_palette_file(const std::string& path);
