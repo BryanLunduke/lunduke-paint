@@ -24,7 +24,7 @@ struct LoadedImage {
   bool ok() const { return error.empty() && width > 0 && height > 0; }
 };
 
-enum class ImageFormat { Png, Jpeg, Bmp, Ora, Gif, Unknown };
+enum class ImageFormat { Png, Jpeg, Bmp, Ora, Gif, Webp, Ico, Unknown };
 
 ImageFormat format_from_path(const std::string& path);
 std::string format_extension(ImageFormat format);
@@ -57,7 +57,7 @@ inline KeepOraDecision decide_keep_ora(bool flat_ok, bool ora_requested, bool or
 // Any other successful save marks the document clean only when the bytes
 // written are still the document: an edit after the snapshot stays dirty.
 inline bool flat_save_marks_clean(ImageFormat format, bool snapshot_unchanged) {
-  if (format == ImageFormat::Gif) {
+  if (format == ImageFormat::Gif || format == ImageFormat::Webp || format == ImageFormat::Ico) {
     return false;
   }
   return snapshot_unchanged;

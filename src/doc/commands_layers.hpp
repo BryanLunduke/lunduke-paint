@@ -148,6 +148,8 @@ struct StackXform {
   int new_w = 0;
   int new_h = 0;
   bool nearest = false;
+  // 0 nearest, 1 bilinear, 2 Scale2x, 3 Scale3x. Scale uses this when set.
+  int scale_method = 0;
   Color fill{};
   // ResizeCanvas only. TopLeft keeps the old behavior.
   CanvasAnchor anchor = CanvasAnchor::TopLeft;

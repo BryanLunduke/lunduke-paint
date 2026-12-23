@@ -2,6 +2,8 @@
 
 #include "raster/transform.hpp"
 
+#include "raster/upscale.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -364,6 +366,42 @@ PlacedPixels place_scale(const std::uint8_t* src, int src_w, int src_h, int src_
                    out.width * 4);
   }
   return out;
+}
+
+PlacedPixels place_scale_method(const std::uint8_t* src, int src_w, int src_h, int src_stride, int ox,
+                                int oy, int canvas_w, int canvas_h, int new_w, int new_h,
+                                ScaleMethod method) {
+  if (method == ScaleMethod::Scale2x || method == ScaleMethod::Scale3x) {
+    const int factor = method == ScaleMethod::Scale2x ? 2 : 3;
+    int nw = new_w;
+    int nh = new_h;
+    int nox = 0;
+    int noy = 0;
+    if (!(ox == 0 && oy == 0 && src_w == canvas_w && src_h == canvas_h)) {
+      nox = ox * factor;
+      noy = oy * factor;
+      nw = std::max(1, src_w * factor);
+      nh = std::max(1, src_h * factor);
+    } else {
+      nw = std::max(1, canvas_w * factor);
+      nh = std::max(1, canvas_h * factor);
+    }
+    PlacedPixels out;
+    out.width = nw;
+    out.height = nh;
+    out.offset_x = nox;
+    out.offset_y = noy;
+    out.pixels.assign(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height) * 4,
+                      0);
+    if (method == ScaleMethod::Scale2x) {
+      scale2x(src, src_w, src_h, src_stride, out.pixels.data(), out.width * 4);
+    } else {
+      scale3x(src, src_w, src_h, src_stride, out.pixels.data(), out.width * 4);
+    }
+    return out;
+  }
+  return place_scale(src, src_w, src_h, src_stride, ox, oy, canvas_w, canvas_h, new_w, new_h,
+                     method != ScaleMethod::Bilinear);
 }
 
 PlacedPixels place_crop(const std::uint8_t* src, int src_w, int src_h, int src_stride, int ox, int oy,

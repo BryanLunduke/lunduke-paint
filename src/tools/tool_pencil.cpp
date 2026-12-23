@@ -6,6 +6,7 @@
 #include "doc/document.hpp"
 #include "doc/selection.hpp"
 #include "raster/grid_snap.hpp"
+#include "raster/pixel_perfect.hpp"
 #include "raster/stroke.hpp"
 
 #include <cstring>
@@ -176,9 +177,15 @@ void PencilTool::stamp_to(int x, int y, bool shift) {
     const Rect previous = shift_dirty_;
     restore_rect(previous);
     Rect stroke{};
-    stroke_pencil(tool.pixels(), tool.width(), tool.height(), tool.stride(),
-                  anchor_x_ - active.offset_x(), anchor_y_ - active.offset_y(),
-                  x - active.offset_x(), y - active.offset_y(), size, color, &stroke);
+    if (host_->pixel_perfect() && size == 1) {
+      stroke_pencil_perfect(tool.pixels(), tool.width(), tool.height(), tool.stride(),
+                            anchor_x_ - active.offset_x(), anchor_y_ - active.offset_y(),
+                            x - active.offset_x(), y - active.offset_y(), color, &stroke);
+    } else {
+      stroke_pencil(tool.pixels(), tool.width(), tool.height(), tool.stride(),
+                    anchor_x_ - active.offset_x(), anchor_y_ - active.offset_y(),
+                    x - active.offset_x(), y - active.offset_y(), size, color, &stroke);
+    }
     shift_dirty_ = stroke;
     clip_rect_to_selection(tool, active, stroke, host_->document().selection());
     rubber_x_ = x;
@@ -200,8 +207,13 @@ void PencilTool::stamp_to(int x, int y, bool shift) {
   const int x1 = x - active.offset_x();
   const int y1 = y - active.offset_y();
   Rect stroke{};
-  stroke_pencil(tool.pixels(), tool.width(), tool.height(), tool.stride(), x0, y0, x1, y1, size,
-                color, &stroke);
+  if (host_->pixel_perfect() && size == 1) {
+    stroke_pencil_perfect(tool.pixels(), tool.width(), tool.height(), tool.stride(), x0, y0, x1, y1,
+                          color, &stroke);
+  } else {
+    stroke_pencil(tool.pixels(), tool.width(), tool.height(), tool.stride(), x0, y0, x1, y1, size,
+                  color, &stroke);
+  }
   dirty_ = rect_union(dirty_, stroke);
   clip_rect_to_selection(tool, active, stroke, host_->document().selection());
   last_x_ = x;

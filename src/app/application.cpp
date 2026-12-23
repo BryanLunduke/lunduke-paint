@@ -50,6 +50,8 @@ void Application::on_startup() {
   set_accels_for_action("win.copy", {"<Primary>c"});
   set_accels_for_action("win.copy-merged", {"<Primary><Shift>c"});
   set_accels_for_action("win.paste", {"<Primary>v"});
+  set_accels_for_action("win.paste-into-new", {"<Primary><Shift>v"});
+  set_accels_for_action("win.fatbits", {"F8"});
   set_accels_for_action("win.delete", {"Delete", "BackSpace"});
   set_accels_for_action("win.duplicate", {"<Primary>j"});
   set_accels_for_action("win.select-all", {"<Primary>a"});

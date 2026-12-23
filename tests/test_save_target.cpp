@@ -27,7 +27,7 @@ void expect(bool cond, const std::string& msg) {
   }
 }
 
-enum class Kind { Png, Jpeg, Bmp, Ora, Gif, None, Unknown };
+enum class Kind { Png, Jpeg, Bmp, Ora, Gif, Webp, Ico, None, Unknown };
 
 struct Row {
   const char* path;
@@ -49,6 +49,10 @@ ImageFormat kind_format(Kind kind) {
       return ImageFormat::Ora;
     case Kind::Gif:
       return ImageFormat::Gif;
+    case Kind::Webp:
+      return ImageFormat::Webp;
+    case Kind::Ico:
+      return ImageFormat::Ico;
     default:
       return ImageFormat::Unknown;
   }
@@ -75,7 +79,7 @@ void check_row(const Row& row, ImageFormat filter) {
   const bool writable = filter == ImageFormat::Png || filter == ImageFormat::Jpeg ||
                         filter == ImageFormat::Bmp || filter == ImageFormat::Ora;
   if (row.kind == Kind::Png || row.kind == Kind::Jpeg || row.kind == Kind::Bmp || row.kind == Kind::Ora ||
-      row.kind == Kind::Gif) {
+      row.kind == Kind::Gif || row.kind == Kind::Webp || row.kind == Kind::Ico) {
     expect(got.kind == SaveResolveKind::Ready, label + " known extension is ready");
     expect(got.format == kind_format(row.kind), label + " format follows the typed extension");
     expect(got.path == row.path, label + " keeps the typed name and case");
@@ -150,7 +154,8 @@ int main() {
       {"bft.xyz", Kind::Unknown},
       {"notes.txt", Kind::Unknown},
       {"a.ora.xyz", Kind::Unknown},
-      {"file.webp", Kind::Unknown},
+      {"file.webp", Kind::Webp},
+      {"file.ico", Kind::Ico},
       {"BFT.Png", Kind::Png},
   };
 

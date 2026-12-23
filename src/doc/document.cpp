@@ -512,6 +512,38 @@ void Document::duplicate_selection() {
   notify_changed();
 }
 
+bool Document::paste_as_new_layer(int w, int h, const std::uint8_t* rgba) {
+  if (rgba == nullptr || w < 1 || h < 1) {
+    return false;
+  }
+  if (!allow_disrupt("layer-add")) {
+    return false;
+  }
+  if (!try_commit_floating()) {
+    notify_blocked("Unlock the layer to place the selection");
+    return false;
+  }
+  clear_ora_stack();
+  LayerSnapshot snap;
+  snap.name = layers_.next_layer_name();
+  snap.visible = true;
+  snap.locked = false;
+  snap.opacity = 1.0f;
+  snap.blend = BlendMode::Normal;
+  snap.width = width_;
+  snap.height = height_;
+  snap.pixels.assign(static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_) * 4, 0);
+  const int cw = std::min(w, width_);
+  const int ch = std::min(h, height_);
+  for (int y = 0; y < ch; ++y) {
+    std::memcpy(snap.pixels.data() + static_cast<std::size_t>(y) * width_ * 4,
+                rgba + static_cast<std::size_t>(y) * w * 4, static_cast<std::size_t>(cw) * 4);
+  }
+  commit(std::make_unique<AddLayerCommand>(layers_.active_index() + 1, std::move(snap),
+                                           "Paste as new layer"));
+  return true;
+}
+
 void Document::paste_floating(int x, int y, int w, int h, std::vector<std::uint8_t> rgba,
                               std::vector<std::uint8_t> coverage) {
   if (!allow_disrupt("paste")) {

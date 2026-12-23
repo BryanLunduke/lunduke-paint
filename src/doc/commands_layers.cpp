@@ -159,9 +159,20 @@ PlacedPixels run_stack_xform(const StackXform& xform, const Layer& layer) {
     case StackXformKind::ResizeCanvas:
       return place_resize_canvas(src, w, h, stride, ox, oy, xform.old_w, xform.old_h, xform.new_w,
                                  xform.new_h, xform.fill, xform.anchor);
-    case StackXformKind::Scale:
-      return place_scale(src, w, h, stride, ox, oy, xform.old_w, xform.old_h, xform.new_w,
-                         xform.new_h, xform.nearest);
+    case StackXformKind::Scale: {
+      ScaleMethod method = ScaleMethod::Nearest;
+      if (xform.scale_method == 1) {
+        method = ScaleMethod::Bilinear;
+      } else if (xform.scale_method == 2) {
+        method = ScaleMethod::Scale2x;
+      } else if (xform.scale_method == 3) {
+        method = ScaleMethod::Scale3x;
+      } else if (!xform.nearest) {
+        method = ScaleMethod::Bilinear;
+      }
+      return place_scale_method(src, w, h, stride, ox, oy, xform.old_w, xform.old_h, xform.new_w,
+                                xform.new_h, method);
+    }
     case StackXformKind::Crop:
       return place_crop(src, w, h, stride, ox, oy, xform.crop);
     case StackXformKind::Rotate90:

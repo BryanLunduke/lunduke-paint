@@ -23,7 +23,10 @@
 #include "raster/custom_brush.hpp"
 #include "raster/effects.hpp"
 #include "raster/palette.hpp"
+#include "raster/perspective.hpp"
 #include "raster/transform.hpp"
+#include "io/palette_io.hpp"
+#include "io/screenshot.hpp"
 #include "ui/dialogs_adjust.hpp"
 #include "ui/dialogs_image.hpp"
 #include "ui/dialogs_new.hpp"
@@ -39,8 +42,11 @@
 #include <memory>
 
 #include <gtkmm/button.h>
+#include <gtkmm/checkbutton.h>
+#include <gtkmm/dialog.h>
 #include <gtkmm/filechooserdialog.h>
 #include <gtkmm/grid.h>
+#include <gtkmm/radiobutton.h>
 #include <gtkmm/spinbutton.h>
 
 #include <unistd.h>
@@ -151,6 +157,13 @@ MainWindow::MainWindow() {
   copy_merged_action_ = add_action(actions::kCopyMerged, sigc::mem_fun(*this, &MainWindow::action_copy_merged));
   add_action(actions::kPaste, sigc::mem_fun(*this, &MainWindow::action_paste));
   add_action(actions::kPasteIntoNew, sigc::mem_fun(*this, &MainWindow::action_paste_into_new));
+  add_action(actions::kPasteAsLayer, sigc::mem_fun(*this, &MainWindow::action_paste_as_layer));
+  add_action(actions::kNewScreenshot, sigc::mem_fun(*this, &MainWindow::action_new_screenshot));
+  add_action(actions::kSaveWebp, sigc::mem_fun(*this, &MainWindow::action_save_webp));
+  add_action(actions::kSaveIco, sigc::mem_fun(*this, &MainWindow::action_save_ico));
+  add_action(actions::kFatbits, sigc::mem_fun(*this, &MainWindow::action_fatbits));
+  add_action(actions::kPixelPerfect, sigc::mem_fun(*this, &MainWindow::action_pixel_perfect));
+  add_action(actions::kPerspective, sigc::mem_fun(*this, &MainWindow::action_perspective));
   delete_action_ = add_action(actions::kDelete, sigc::mem_fun(*this, &MainWindow::action_delete));
   duplicate_action_ = add_action(actions::kDuplicate, sigc::mem_fun(*this, &MainWindow::action_duplicate));
   add_action(actions::kSelectAll, sigc::mem_fun(*this, &MainWindow::action_select_all));
@@ -248,6 +261,10 @@ MainWindow::MainWindow() {
   tools_.emplace_back(create_picker_tool());
   tools_.emplace_back(create_polyline_tool());
   tools_.emplace_back(create_curve_tool());
+  tools_.emplace_back(create_pixelate_tool());
+  tools_.emplace_back(create_stamp_tool());
+  tools_.emplace_back(create_speech_bubble_tool());
+  tools_.emplace_back(create_speech_bubble_fill_tool());
   for (auto& tool : tools_) {
     tool->set_host(this);
   }
@@ -371,6 +388,9 @@ void MainWindow::build_ui() {
 
   pattern_strip_.on_pattern_chosen = [this](int index) { set_pattern_index(index); };
   pattern_strip_.ensure_count(pattern_count());
+  colors_panel_.on_load_palette = [this]() { action_palette_load(); };
+  colors_panel_.on_save_palette = [this]() { action_palette_save(); };
+  colors_panel_.on_extract_palette = [this]() { action_palette_extract(); };
   colors_panel_.on_swatch = [this](Color color, bool background) {
     if (background) {
       document().set_background(color);
@@ -484,7 +504,7 @@ void MainWindow::build_ui() {
       std::snprintf(alpha, sizeof(alpha), " a%d", color.a);
       text += alpha;
     }
-    const int swatch = ColorsPanel::swatch_index(color);
+    const int swatch = colors_panel_.swatch_index(color);
     if (swatch >= 0) {
       char hint[16];
       std::snprintf(hint, sizeof(hint), " p%d", swatch);
@@ -1432,8 +1452,11 @@ void MainWindow::action_save_as() {
       return;
     }
     // Save as GIF is an export. The document path and the unsaved marker stay.
-    if (format == ImageFormat::Gif && !also_ora) {
-      show_status("Exported GIF");
+    if ((format == ImageFormat::Gif || format == ImageFormat::Webp || format == ImageFormat::Ico) &&
+        !also_ora) {
+      show_status(format == ImageFormat::Gif    ? "Exported GIF"
+                  : format == ImageFormat::Webp ? "Exported WebP"
+                                                : "Exported ICO");
       update_chrome();
       return;
     }
@@ -2291,6 +2314,7 @@ void MainWindow::action_scale() {
   xform.new_w = nw;
   xform.new_h = nh;
   xform.nearest = dialog.nearest();
+  xform.scale_method = dialog.interpolation();
   commit_stack_transform("Scale", xform);
 }
 
@@ -2411,18 +2435,20 @@ void MainWindow::action_flip_v() {
 }
 
 void MainWindow::action_quantize() {
-  QuantizeDialog dialog(*this);
+  QuantizeDialog dialog(*this, !colors_panel_.palette().empty());
   if (dialog.run() != Gtk::RESPONSE_OK) {
     return;
   }
-  const RetroPalette& palette = retro_palette_at(dialog.palette_index());
   const int dither = dialog.dither_index();
   const DitherKind kind = dither <= 0 ? DitherKind::None
                                       : (dither == 2 ? DitherKind::FloydSteinberg : DitherKind::Ordered);
-  const Color* colors = palette.colors;
-  const int count = palette.count;
-  apply_layer_effect("Quantize", [colors, count, kind](std::uint8_t* px, int w, int h, int stride) {
-    quantize_palette(px, w, h, stride, colors, count, kind);
+  std::vector<Color> current = colors_panel_.palette();
+  if (dialog.palette_index() > 0) {
+    const RetroPalette& palette = retro_palette_at(dialog.palette_index() - 1);
+    current.assign(palette.colors, palette.colors + palette.count);
+  }
+  apply_layer_effect("Quantize", [current, kind](std::uint8_t* px, int w, int h, int stride) {
+    quantize_palette(px, w, h, stride, current.data(), static_cast<int>(current.size()), kind);
   });
 }
 
@@ -3937,6 +3963,339 @@ void MainWindow::on_drag_data_received(const Glib::RefPtr<Gdk::DragContext>& con
     }
   }
   context->drag_finish(ok, false, time);
+}
+
+void MainWindow::action_paste_as_layer() {
+  int w = 0;
+  int h = 0;
+  std::vector<std::uint8_t> rgba;
+  if (!read_clipboard_image(w, h, rgba)) {
+    return;
+  }
+  if (!document().paste_as_new_layer(w, h, rgba.data())) {
+    return;
+  }
+  show_status("Pasted as new layer");
+}
+
+void MainWindow::action_new_screenshot() {
+  Gtk::Dialog dialog("New from Screenshot", *this, true);
+  dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
+  dialog.add_button("_Capture", Gtk::RESPONSE_OK);
+  dialog.set_default_response(Gtk::RESPONSE_OK);
+  Gtk::RadioButton whole("Whole screen");
+  Gtk::RadioButton window("Active window");
+  Gtk::RadioButton region("Selected region");
+  Gtk::RadioButton::Group group = whole.get_group();
+  window.set_group(group);
+  region.set_group(group);
+  whole.set_active(true);
+  Gtk::SpinButton delay;
+  delay.set_range(0, 10);
+  delay.set_value(1);
+  delay.set_digits(0);
+  Gtk::SpinButton rx, ry, rw, rh;
+  rx.set_range(0, 16384);
+  ry.set_range(0, 16384);
+  rw.set_range(1, 16384);
+  rh.set_range(1, 16384);
+  rw.set_value(320);
+  rh.set_value(200);
+  auto* box = dialog.get_content_area();
+  box->pack_start(whole, Gtk::PACK_SHRINK);
+  box->pack_start(window, Gtk::PACK_SHRINK);
+  box->pack_start(region, Gtk::PACK_SHRINK);
+  box->pack_start(*Gtk::manage(new Gtk::Label("Delay (seconds)")), Gtk::PACK_SHRINK);
+  box->pack_start(delay, Gtk::PACK_SHRINK);
+  box->pack_start(*Gtk::manage(new Gtk::Label("Region X / Y / W / H")), Gtk::PACK_SHRINK);
+  box->pack_start(rx, Gtk::PACK_SHRINK);
+  box->pack_start(ry, Gtk::PACK_SHRINK);
+  box->pack_start(rw, Gtk::PACK_SHRINK);
+  box->pack_start(rh, Gtk::PACK_SHRINK);
+  dialog.show_all();
+  if (dialog.run() != Gtk::RESPONSE_OK) {
+    return;
+  }
+  ScreenshotKind kind = ScreenshotKind::WholeScreen;
+  if (window.get_active()) {
+    kind = ScreenshotKind::ActiveWindow;
+  } else if (region.get_active()) {
+    kind = ScreenshotKind::Region;
+  }
+  hide();
+  LoadedImage shot = capture_screenshot(kind, delay.get_value_as_int() * 1000,
+                                        Rect{rx.get_value_as_int(), ry.get_value_as_int(),
+                                             rw.get_value_as_int(), rh.get_value_as_int()});
+  show();
+  present();
+  if (!shot.ok()) {
+    report_blocked(shot.error.empty() ? "Could not capture the screen" : shot.error.c_str());
+    return;
+  }
+  if (!warn_size(shot.width, shot.height)) {
+    return;
+  }
+  auto doc = Document::create(shot.width, shot.height, Color::transparent(), "Screenshot");
+  if (!doc) {
+    return;
+  }
+  doc->layers().active_layer().set_pixels(shot.width, shot.height, shot.rgba.data(), shot.width * 4);
+  if (!adopt_document(std::move(doc), false, LivePath::NewDocument)) {
+    return;
+  }
+  show_status("Captured screenshot");
+}
+
+void MainWindow::action_save_webp() {
+  const SaveBinding binding(*this);
+  Gtk::Dialog opts("Save as WebP", *this, true);
+  opts.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
+  opts.add_button("_Save", Gtk::RESPONSE_OK);
+  Gtk::CheckButton lossless("Lossless");
+  lossless.set_active(true);
+  Gtk::SpinButton quality;
+  quality.set_range(1, 100);
+  quality.set_value(90);
+  opts.get_content_area()->pack_start(lossless, Gtk::PACK_SHRINK);
+  opts.get_content_area()->pack_start(quality, Gtk::PACK_SHRINK);
+  opts.show_all();
+  if (opts.run() != Gtk::RESPONSE_OK) {
+    return;
+  }
+  Gtk::FileChooserDialog dialog(*this, "Save as WebP", Gtk::FILE_CHOOSER_ACTION_SAVE);
+  dialog.set_do_overwrite_confirmation(true);
+  dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
+  dialog.add_button("_Save", Gtk::RESPONSE_ACCEPT);
+  auto filter = Gtk::FileFilter::create();
+  filter->set_name("WebP image (*.webp)");
+  filter->add_pattern("*.webp");
+  dialog.add_filter(filter);
+  dialog.set_current_name("untitled.webp");
+  if (dialog.run() != Gtk::RESPONSE_ACCEPT) {
+    return;
+  }
+  std::string path = dialog.get_filename();
+  if (format_from_path(path) != ImageFormat::Webp) {
+    path += ".webp";
+  }
+  jpeg_quality_ = lossless.get_active() ? 100 : quality.get_value_as_int();
+  if (!rebind_save_target()) {
+    return;
+  }
+  if (!save_to_path(path, ImageFormat::Webp, false)) {
+    return;
+  }
+  show_status("Exported WebP");
+}
+
+void MainWindow::action_save_ico() {
+  const SaveBinding binding(*this);
+  Gtk::FileChooserDialog dialog(*this, "Save as ICO", Gtk::FILE_CHOOSER_ACTION_SAVE);
+  dialog.set_do_overwrite_confirmation(true);
+  dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
+  dialog.add_button("_Save", Gtk::RESPONSE_ACCEPT);
+  auto filter = Gtk::FileFilter::create();
+  filter->set_name("Windows icon (*.ico)");
+  filter->add_pattern("*.ico");
+  dialog.add_filter(filter);
+  dialog.set_current_name("untitled.ico");
+  if (dialog.run() != Gtk::RESPONSE_ACCEPT) {
+    return;
+  }
+  std::string path = dialog.get_filename();
+  if (format_from_path(path) != ImageFormat::Ico) {
+    path += ".ico";
+  }
+  if (!rebind_save_target()) {
+    return;
+  }
+  if (!save_to_path(path, ImageFormat::Ico, false)) {
+    return;
+  }
+  show_status("Exported ICO");
+}
+
+void MainWindow::action_fatbits() {
+  canvas_.set_fatbits(!canvas_.fatbits());
+  show_status(canvas_.fatbits() ? "FatBits preview on" : "FatBits preview off");
+}
+
+void MainWindow::action_pixel_perfect() {
+  pixel_perfect_ = !pixel_perfect_;
+  show_status(pixel_perfect_ ? "Pixel-perfect pencil on" : "Pixel-perfect pencil off");
+}
+
+void MainWindow::action_perspective() {
+  if (!commit_live_edits()) {
+    return;
+  }
+  const bool has_sel = !document().selection().empty() && !document().selection().inverted();
+  SelectionState before = document().selection().capture();
+  int src_w = document().width();
+  int src_h = document().height();
+  int origin_x = 0;
+  int origin_y = 0;
+  if (has_sel) {
+    if (!prepare_float_for_transform()) {
+      return;
+    }
+    src_w = document().selection().float_w();
+    src_h = document().selection().float_h();
+    origin_x = document().selection().float_x();
+    origin_y = document().selection().float_y();
+  } else if (document().active_locked()) {
+    report_blocked("Layer is locked");
+    return;
+  }
+  Gtk::Dialog dialog("Perspective Warp", *this, true);
+  dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
+  dialog.add_button("_OK", Gtk::RESPONSE_OK);
+  Gtk::SpinButton spins[8];
+  const int defaults[8] = {origin_x, origin_y, origin_x + src_w, origin_y,
+                           origin_x + src_w, origin_y + src_h, origin_x, origin_y + src_h};
+  auto* grid = Gtk::manage(new Gtk::Grid());
+  const char* labels[8] = {"NW X", "NW Y", "NE X", "NE Y", "SE X", "SE Y", "SW X", "SW Y"};
+  for (int i = 0; i < 8; ++i) {
+    spins[i].set_range(-kHardMaxSide, kHardMaxSide * 2);
+    spins[i].set_value(defaults[i]);
+    grid->attach(*Gtk::manage(new Gtk::Label(labels[i])), 0, i, 1, 1);
+    grid->attach(spins[i], 1, i, 1, 1);
+  }
+  dialog.get_content_area()->pack_start(*grid, Gtk::PACK_SHRINK);
+  dialog.show_all();
+  if (dialog.run() != Gtk::RESPONSE_OK) {
+    if (has_sel && !before.floating && document().selection().floating()) {
+      document().selection().restore(before);
+      canvas_.invalidate_all();
+    }
+    return;
+  }
+  Quad quad;
+  for (int i = 0; i < 4; ++i) {
+    quad.x[i] = spins[i * 2].get_value();
+    quad.y[i] = spins[i * 2 + 1].get_value();
+  }
+  if (has_sel) {
+    Selection& sel = document().selection();
+    SampledPixels sampled =
+        perspective_warp_nearest(sel.float_pixels(), sel.float_w(), sel.float_h(), sel.float_w() * 4,
+                                 sel.float_coverage(), quad);
+    if (sampled.width < 1 || sampled.height < 1) {
+      document().selection().restore(before);
+      return;
+    }
+    double minx = quad.x[0];
+    double miny = quad.y[0];
+    for (int i = 1; i < 4; ++i) {
+      minx = std::min(minx, quad.x[i]);
+      miny = std::min(miny, quad.y[i]);
+    }
+    sel.transform_float(static_cast<int>(std::floor(minx)), static_cast<int>(std::floor(miny)),
+                        sampled.width, sampled.height, std::move(sampled.rgba),
+                        std::move(sampled.coverage));
+    document().arm_pending_transform("Perspective warp", before);
+    canvas_.invalidate_all();
+    update_chrome();
+    return;
+  }
+  Layer& layer = document().layers().active_layer();
+  SampledPixels sampled = perspective_warp_nearest(layer.pixels(), layer.width(), layer.height(),
+                                                   layer.stride(), nullptr, quad);
+  if (sampled.width < 1) {
+    return;
+  }
+  std::vector<std::uint8_t> dest(
+      static_cast<std::size_t>(document().width()) * document().height() * 4, 0);
+  const int dx = static_cast<int>(std::floor(std::min(std::min(quad.x[0], quad.x[1]),
+                                                     std::min(quad.x[2], quad.x[3]))));
+  const int dy = static_cast<int>(std::floor(std::min(std::min(quad.y[0], quad.y[1]),
+                                                     std::min(quad.y[2], quad.y[3]))));
+  for (int y = 0; y < sampled.height; ++y) {
+    const int ty = dy + y;
+    if (ty < 0 || ty >= document().height()) {
+      continue;
+    }
+    for (int x = 0; x < sampled.width; ++x) {
+      const int tx = dx + x;
+      if (tx < 0 || tx >= document().width()) {
+        continue;
+      }
+      const std::uint8_t* s =
+          sampled.rgba.data() + (static_cast<std::size_t>(y) * sampled.width + x) * 4;
+      std::uint8_t* d = dest.data() + (static_cast<std::size_t>(ty) * document().width() + tx) * 4;
+      d[0] = s[0];
+      d[1] = s[1];
+      d[2] = s[2];
+      d[3] = s[3];
+    }
+  }
+  commit_buffer_change("Perspective warp", document().width(), document().height(), dest.data(),
+                       document().width() * 4);
+}
+
+void MainWindow::action_palette_load() {
+  Gtk::FileChooserDialog dialog(*this, "Load Palette", Gtk::FILE_CHOOSER_ACTION_OPEN);
+  dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
+  dialog.add_button("_Open", Gtk::RESPONSE_ACCEPT);
+  auto filter = Gtk::FileFilter::create();
+  filter->set_name("Palettes (*.gpl, *.pal)");
+  filter->add_pattern("*.gpl");
+  filter->add_pattern("*.pal");
+  dialog.add_filter(filter);
+  if (dialog.run() != Gtk::RESPONSE_ACCEPT) {
+    return;
+  }
+  PaletteFile pal = load_palette_file(dialog.get_filename());
+  if (!pal.ok()) {
+    report_blocked(pal.error.c_str());
+    return;
+  }
+  colors_panel_.set_palette(pal.colors);
+  show_status("Palette loaded");
+}
+
+void MainWindow::action_palette_save() {
+  Gtk::FileChooserDialog dialog(*this, "Save Palette", Gtk::FILE_CHOOSER_ACTION_SAVE);
+  dialog.set_do_overwrite_confirmation(true);
+  dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
+  dialog.add_button("_Save", Gtk::RESPONSE_ACCEPT);
+  dialog.set_current_name("palette.gpl");
+  if (dialog.run() != Gtk::RESPONSE_ACCEPT) {
+    return;
+  }
+  std::string path = dialog.get_filename();
+  std::string error;
+  const auto& pal = colors_panel_.palette();
+  bool ok = false;
+  if (path.size() >= 4 && path.substr(path.size() - 4) == ".pal") {
+    ok = save_pal(path, pal.data(), static_cast<int>(pal.size()), error);
+  } else {
+    if (path.size() < 4 || path.substr(path.size() - 4) != ".gpl") {
+      path += ".gpl";
+    }
+    ok = save_gpl(path, "Lunduke Paint", pal.data(), static_cast<int>(pal.size()), error);
+  }
+  if (!ok) {
+    report_blocked(error.c_str());
+    return;
+  }
+  show_status("Palette saved");
+}
+
+void MainWindow::action_palette_extract() {
+  if (!commit_live_edits()) {
+    return;
+  }
+  std::vector<std::uint8_t> flat;
+  composite_visible(flat);
+  std::vector<Color> pal =
+      extract_palette(flat.data(), document().width(), document().height(), document().width() * 4);
+  if (pal.empty()) {
+    report_blocked("No colors to extract");
+    return;
+  }
+  colors_panel_.set_palette(pal);
+  show_status("Palette extracted");
 }
 
 }  // namespace lundukepaint

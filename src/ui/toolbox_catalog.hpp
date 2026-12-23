@@ -39,6 +39,10 @@ inline const ToolboxTool* toolbox_tools(int& count) {
       {"ellipse-select", "Ellipse select (I)", "tool-select-ellipse-symbolic"},
       {"curve", "Curve (V)", "tool-curve-symbolic"},
       {"polyline", "Polyline (N)", "tool-polyline-symbolic"},
+      {"pixelate", "Pixelate / mosaic", "tool-pixelate-symbolic"},
+      {"stamp", "Number stamp", "tool-stamp-symbolic"},
+      {"speech-bubble", "Speech bubble", "tool-speech-bubble-symbolic"},
+      {"speech-bubble-fill", "Speech bubble filled", "tool-speech-bubble-filled-symbolic"},
   };
   count = static_cast<int>(sizeof(kTools) / sizeof(kTools[0]));
   return kTools;

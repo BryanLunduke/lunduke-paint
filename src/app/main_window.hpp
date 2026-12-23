@@ -106,6 +106,7 @@ public:
   double canvas_zoom() const override { return canvas_.zoom(); }
   Gtk::Window* host_window() override { return this; }
   bool confirm_large_canvas(int width, int height) override;
+  bool pixel_perfect() const override { return pixel_perfect_; }
 
   void update_chrome();
   void update_selection_status();
@@ -174,6 +175,16 @@ public:
   void action_print();
   void action_fullscreen();
   void action_revert();
+  void action_paste_as_layer();
+  void action_new_screenshot();
+  void action_save_webp();
+  void action_save_ico();
+  void action_fatbits();
+  void action_pixel_perfect();
+  void action_perspective();
+  void action_palette_load();
+  void action_palette_save();
+  void action_palette_extract();
 
 private:
   // Marks a save, a clipboard wait or another nested main loop in progress.
@@ -302,6 +313,7 @@ private:
   bool brush_aa_{true};
   int fill_tolerance_{0};
   bool grid_snap_{false};
+  bool pixel_perfect_{false};
   CustomBrush brush_image_;
   int pattern_index_{0};
   int brush_tip_{3};

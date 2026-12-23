@@ -5,6 +5,7 @@
 #include "doc/commands_pixels.hpp"
 #include "doc/document.hpp"
 #include "doc/selection.hpp"
+#include "raster/bitmap_font.hpp"
 #include "raster/text.hpp"
 
 #include <cairo.h>
@@ -313,6 +314,23 @@ bool render_text_box(const TextBoxState& state, std::vector<std::uint8_t>& rgba,
     fill_metrics(nullptr, state, out_metrics);
     return false;
   }
+  if (!state.pixel_font.empty()) {
+    const PixelFont font =
+        state.pixel_font == "pixel8x8" ? PixelFont::Font8x8 : PixelFont::Font5x7;
+    const int scale = std::max(1, state.size_pt / pixel_font_height(font));
+    if (!render_pixel_font(state.text, font, scale, state.color, rgba, width, height)) {
+      fill_metrics(nullptr, state, out_metrics);
+      return false;
+    }
+    out_metrics.layout_width = width;
+    out_metrics.layout_height = height;
+    out_metrics.line_count = 1;
+    out_metrics.cursor_h = height;
+    if (state.outline_px > 0) {
+      outline_rgba(rgba, width, height, state.outline_px, state.outline);
+    }
+    return true;
+  }
   Layout measure;
   if (!open_layout(state, measure)) {
     fill_metrics(nullptr, state, out_metrics);
@@ -337,6 +355,14 @@ bool render_text_box(const TextBoxState& state, std::vector<std::uint8_t>& rgba,
   cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
   cairo_set_source_rgba(cr, state.color.r / 255.0, state.color.g / 255.0, state.color.b / 255.0,
                         state.color.a / 255.0);
+  if (state.aliased) {
+    cairo_font_options_t* opts = cairo_font_options_create();
+    cairo_font_options_set_antialias(opts, CAIRO_ANTIALIAS_NONE);
+    cairo_font_options_set_hint_style(opts, CAIRO_HINT_STYLE_FULL);
+    cairo_set_font_options(cr, opts);
+    pango_cairo_context_set_font_options(pango_layout_get_context(measure.layout), opts);
+    cairo_font_options_destroy(opts);
+  }
   pango_cairo_update_layout(cr, measure.layout);
   pango_cairo_show_layout(cr, measure.layout);
   cairo_surface_flush(surface);
@@ -374,6 +400,12 @@ bool render_text_box(const TextBoxState& state, std::vector<std::uint8_t>& rgba,
   }
   cairo_destroy(cr);
   cairo_surface_destroy(surface);
+  if (state.aliased) {
+    alias_rgba(rgba.data(), tw, th, tw * 4);
+  }
+  if (state.outline_px > 0) {
+    outline_rgba(rgba, tw, th, state.outline_px, state.outline);
+  }
   width = tw;
   height = th;
   return true;

@@ -6,6 +6,8 @@
 
 #include <functional>
 #include <gtkmm/box.h>
+#include <gtkmm/button.h>
+#include <gtkmm/comboboxtext.h>
 #include <gtkmm/drawingarea.h>
 #include <gtkmm/grid.h>
 #include <gtkmm/label.h>
@@ -23,9 +25,17 @@ public:
   void set_colors(Color fg, Color bg);
 
   std::function<void(Color color, bool background)> on_swatch;
+  std::function<void()> on_load_palette;
+  std::function<void()> on_save_palette;
+  std::function<void()> on_extract_palette;
 
-  // Exact match in the 9×5 shade palette, or -1.
-  static int swatch_index(Color color);
+  // Exact match in the active palette, or -1.
+  int swatch_index(Color color) const;
+  static int default_swatch_index(Color color);
+
+  void set_palette(const std::vector<Color>& colors);
+  void restore_default_palette();
+  const std::vector<Color>& palette() const { return palette_; }
 
 private:
   enum class SlotKind { Palette, Custom, Add };
@@ -46,6 +56,11 @@ private:
   Gtk::Label custom_label_;
   Gtk::Box custom_row_;
   Gtk::Label hint_;
+  Gtk::ComboBoxText preset_;
+  Gtk::Box palette_actions_;
+  Gtk::Button load_btn_{"Load"};
+  Gtk::Button save_btn_{"Save"};
+  Gtk::Button extract_btn_{"Extract"};
 
   Color fg_ = Color::black();
   Color bg_ = Color::white();

@@ -465,7 +465,7 @@ void test_menus_and_shortcuts() {
     if (action == "Copy merged" && keys == "Ctrl+Shift+C") {
       merged = true;
     }
-    if (action == "Paste into New" && keys.find("Edit menu") != std::string::npos) {
+    if (action == "Paste as New Image" && keys.find("Ctrl+Shift+V") != std::string::npos) {
       paste_new = true;
     }
     if (action == "Revert" && keys == "Ctrl+R") {
@@ -501,7 +501,7 @@ void test_menus_and_shortcuts() {
   }
   expect(hand, "shortcut help lists Hand (H)");
   expect(merged, "shortcut help lists Copy merged");
-  expect(paste_new, "Paste into New is listed without an invented accelerator");
+  expect(paste_new, "Paste as New Image is listed with Ctrl+Shift+V");
   expect(revert, "shortcut help lists Revert");
   expect(space, "shortcut help lists Space");
   expect(nudge, "shortcut help lists arrow nudges");

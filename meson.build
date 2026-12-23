@@ -25,6 +25,7 @@ libarchive_dep = dependency('libarchive')
 pugixml_dep = dependency('pugixml')
 zlib_dep = dependency('zlib')
 pangocairo_dep = dependency('pangocairo')
+libwebp_dep = dependency('libwebp')
 
 gnome = import('gnome')
 lunduke_paint_resources = gnome.compile_resources(
@@ -59,18 +60,26 @@ lunduke_paint_core_sources = files(
   'src/raster/text_box.cpp',
   'src/raster/effects.cpp',
   'src/raster/pattern.cpp',
+  'src/raster/pixel_perfect.cpp',
+  'src/raster/upscale.cpp',
+  'src/raster/perspective.cpp',
+  'src/raster/bitmap_font.cpp',
+  'src/raster/annotate.cpp',
   'src/doc/commands_layers.cpp',
   'src/io/image_io.cpp',
   'src/io/gif.cpp',
   'src/io/ora.cpp',
   'src/io/crash_recovery.cpp',
+  'src/io/palette_io.cpp',
+  'src/io/webp.cpp',
+  'src/io/ico.cpp',
 )
 
 lunduke_paint_core = static_library(
   'lunduke_paint_core',
   lunduke_paint_core_sources,
   include_directories: lunduke_paint_inc,
-  dependencies: [gdkpixbuf_dep, glib_dep, libarchive_dep, pugixml_dep, pangocairo_dep, zlib_dep],
+  dependencies: [gdkpixbuf_dep, glib_dep, libarchive_dep, pugixml_dep, pangocairo_dep, zlib_dep, libwebp_dep],
 )
 
 lunduke_paint_app_sources = files(
@@ -81,6 +90,7 @@ lunduke_paint_app_sources = files(
   'src/app/actions.cpp',
   'src/app/preferences.cpp',
   'src/app/recent_files.cpp',
+  'src/io/screenshot.cpp',
   'src/ui/canvas_view.cpp',
   'src/ui/intro_howdy.cpp',
   'src/ui/toolbox.cpp',
@@ -112,6 +122,7 @@ lunduke_paint_app_sources = files(
   'src/tools/tool_magic_wand.cpp',
   'src/tools/tool_freeform.cpp',
   'src/tools/tool_hand.cpp',
+  'src/tools/tool_annotate.cpp',
   'src/tools/selection_xform.cpp',
   'src/ui/dialogs_image.cpp',
   'src/ui/dialogs_adjust.cpp',
@@ -327,6 +338,16 @@ test_copy_merged = executable(
   install: false,
 )
 test('copy_merged', test_copy_merged)
+
+test_lcos11 = executable(
+  'test_lcos11',
+  files('tests/test_lcos11.cpp'),
+  include_directories: lunduke_paint_inc,
+  link_with: lunduke_paint_core,
+  dependencies: [gdkpixbuf_dep, glib_dep, libwebp_dep],
+  install: false,
+)
+test('lcos11', test_lcos11)
 
 test_text_box = executable(
   'test_text_box',
@@ -621,6 +642,47 @@ install_data(
   'data/mime/org.lunduke.LundukePaint.xml',
   install_dir: join_paths(get_option('datadir'), 'mime/packages'),
 )
+
+action_svgs = [
+  'tool-select-rectangle-symbolic.svg',
+  'tool-magicwand-symbolic.svg',
+  'tool-select-lasso-freeform-symbolic.svg',
+  'tool-select-ellipse-symbolic.svg',
+  'tool-pencil-symbolic.svg',
+  'tool-paintbrush-symbolic.svg',
+  'tool-eraser-symbolic.svg',
+  'tool-paintbucket-symbolic.svg',
+  'tool-colorpicker-symbolic.svg',
+  'tool-line-symbolic.svg',
+  'tool-rectangle-symbolic.svg',
+  'tool-ellipse-symbolic.svg',
+  'tool-spray-symbolic.svg',
+  'tool-rectangle-rounded-symbolic.svg',
+  'tool-polyline-symbolic.svg',
+  'tool-select-lasso-polygon-symbolic.svg',
+  'tool-curve-symbolic.svg',
+  'tool-text-symbolic.svg',
+  'tool-freeformshape-symbolic.svg',
+  'tool-hand-symbolic.svg',
+  'tool-rectangle-filled-symbolic.svg',
+  'tool-ellipse-filled-symbolic.svg',
+  'tool-rectangle-rounded-filled-symbolic.svg',
+  'tool-freeformshape-filled-symbolic.svg',
+  'tool-polygon-filled-symbolic.svg',
+  'layer-delete-symbolic.svg',
+  'layer-rename-symbolic.svg',
+  'layer-add-symbolic.svg',
+  'tool-pixelate-symbolic.svg',
+  'tool-stamp-symbolic.svg',
+  'tool-speech-bubble-symbolic.svg',
+  'tool-speech-bubble-filled-symbolic.svg',
+]
+foreach svg : action_svgs
+  install_data(
+    'data/icons/hicolor/scalable/actions/' + svg,
+    install_dir: join_paths(get_option('datadir'), 'icons/hicolor/scalable/actions'),
+  )
+endforeach
 
 # LCOS#136: minimum window height fits 1366x768 with a panel, every tool.
 test_min_height = executable(

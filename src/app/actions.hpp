@@ -32,6 +32,7 @@ constexpr const char* kCopy = "copy";
 constexpr const char* kCopyMerged = "copy-merged";
 constexpr const char* kPaste = "paste";
 constexpr const char* kPasteIntoNew = "paste-into-new";
+constexpr const char* kPasteAsLayer = "paste-as-layer";
 constexpr const char* kDelete = "delete";
 constexpr const char* kDuplicate = "duplicate";
 constexpr const char* kSelectAll = "select-all";
@@ -93,6 +94,16 @@ constexpr const char* kPrint = "print";
 constexpr const char* kFullscreen = "fullscreen";
 constexpr const char* kRevert = "revert";
 constexpr const char* kClearRecent = "clear-recent";
+constexpr const char* kNewScreenshot = "new-screenshot";
+constexpr const char* kSaveWebp = "save-webp";
+constexpr const char* kSaveIco = "save-ico";
+constexpr const char* kFatbits = "fatbits";
+constexpr const char* kPixelPerfect = "pixel-perfect";
+constexpr const char* kPerspective = "perspective";
+constexpr const char* kPaletteLoad = "palette-load";
+constexpr const char* kPaletteSave = "palette-save";
+constexpr const char* kPaletteExtract = "palette-extract";
+constexpr const char* kPaletteRestore = "palette-restore";
 
 
 }  // namespace actions
