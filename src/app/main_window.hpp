@@ -67,6 +67,7 @@ public:
   // changes (0.9.5-2).
   void request_open(const std::string& path);
   bool opens_must_wait() const;
+  bool suppress_hide_delete() const { return suppress_hide_delete_depth_ > 0; }
   std::size_t deferred_open_count() const { return deferred_opens_.size(); }
   void action_save();
   void action_save_as();
@@ -284,6 +285,7 @@ private:
   bool run_adjust_dialog(LivePreviewDialog& dialog, const char* name,
                          const std::function<EffectPreview::EffectFn()>& build_effect);
   void apply_preferences();
+  bool confirm_overwrite_if_exists(const std::string& path);
 
   Gtk::Box root_{Gtk::ORIENTATION_VERTICAL};
   Gtk::Box toolbar_{Gtk::ORIENTATION_HORIZONTAL};
@@ -366,7 +368,10 @@ private:
   std::vector<std::uint8_t> clip_rgba_;
   std::vector<std::uint8_t> clip_coverage_;
   sigc::connection recovery_timer_;
+  sigc::connection recovery_idle_conn_;
+  sigc::connection recenter_idle_conn_;
   int busy_depth_{0};
+  int suppress_hide_delete_depth_{0};
   Document* save_bound_{nullptr};
   std::vector<std::string> deferred_opens_;
   sigc::connection deferred_open_timer_;

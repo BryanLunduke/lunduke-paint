@@ -121,8 +121,9 @@ void PixelateTool::on_release(CanvasEvent event) {
 void PixelateTool::on_cancel() {
   drawing_ = false;
   if (host_ != nullptr) {
+    const Layer& active = preview_layer_ref();
     host_->document().layers().clear_tool_layer();
-    host_->invalidate_canvas(dirty_);
+    host_->invalidate_canvas(layer_dirty_to_canvas(active, dirty_));
   }
   dirty_ = {};
   clear_preview_overlay();

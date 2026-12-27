@@ -95,6 +95,7 @@ public:
   }
   sigc::signal<void>& signal_pointer_left() { return signal_pointer_left_; }
   sigc::signal<void>& signal_view_changed() { return signal_view_changed_; }
+  sigc::signal<void, bool>& signal_fatbits_changed() { return signal_fatbits_changed_; }
 
 protected:
   void on_size_allocate(Gtk::Allocation& allocation) override;
@@ -226,6 +227,12 @@ private:
   sigc::signal<void, double, double> signal_pointer_moved_;
   sigc::signal<void> signal_pointer_left_;
   sigc::signal<void> signal_view_changed_;
+  sigc::signal<void, bool> signal_fatbits_changed_;
+  Cairo::RefPtr<Cairo::ImageSurface> fatbits_surface_;
+  int fatbits_cache_cx_{0};
+  int fatbits_cache_cy_{0};
+  std::uint64_t fatbits_cache_serial_{0};
+  bool fatbits_cache_valid_{false};
   bool has_pointer_{false};
   double last_cx_{0};
   double last_cy_{0};

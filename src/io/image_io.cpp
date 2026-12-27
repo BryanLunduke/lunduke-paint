@@ -364,6 +364,13 @@ bool atomic_create(const std::string& requested_path, AtomicFile& out, std::stri
   // umask is 022). Replacing an existing file keeps that file's permission
   // bits; the temp inode is private until fchmod copies them across.
   const bool replacing = lstat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+  if (replacing && ((st.st_mode & 0222) == 0 || ::access(path.c_str(), W_OK) != 0)) {
+    if ((st.st_mode & 0222) == 0) {
+      errno = EACCES;
+    }
+    error = with_errno("Destination file is read-only");
+    return false;
+  }
   const mode_t create_mode = replacing ? static_cast<mode_t>(0600) : static_cast<mode_t>(0666);
   out.fd = ::open(out.tmp_path.c_str(), O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY | O_CLOEXEC,
                   create_mode);
@@ -483,9 +490,72 @@ int flat_image_decode_count() {
   return g_flat_decodes;
 }
 
+namespace {
+
+bool read_file_bytes(const std::string& path, std::vector<std::uint8_t>& out, std::string& error) {
+  out.clear();
+  FILE* f = std::fopen(path.c_str(), "rb");
+  if (f == nullptr) {
+    error = with_errno("Could not open image");
+    return false;
+  }
+  std::uint8_t buf[65536];
+  while (true) {
+    const std::size_t n = std::fread(buf, 1, sizeof(buf), f);
+    if (n > 0) {
+      out.insert(out.end(), buf, buf + n);
+    }
+    if (n < sizeof(buf)) {
+      if (std::ferror(f)) {
+        error = with_errno("Could not read image");
+        std::fclose(f);
+        out.clear();
+        return false;
+      }
+      break;
+    }
+  }
+  std::fclose(f);
+  return true;
+}
+
+bool sniff_webp_header(const std::uint8_t* head, std::size_t n) {
+  return n >= 12 && std::memcmp(head, "RIFF", 4) == 0 && std::memcmp(head + 8, "WEBP", 4) == 0;
+}
+
+bool sniff_ico_header(const std::uint8_t* head, std::size_t n) {
+  return n >= 6 && head[0] == 0 && head[1] == 0 && head[2] == 1 && head[3] == 0 &&
+         (head[4] != 0 || head[5] != 0);
+}
+
+}  // namespace
+
 bool flat_image_header_size(const std::string& path, int& width, int& height) {
   width = 0;
   height = 0;
+  std::uint8_t head[64] = {};
+  std::size_t head_n = 0;
+  if (FILE* f = std::fopen(path.c_str(), "rb"); f != nullptr) {
+    head_n = std::fread(head, 1, sizeof(head), f);
+    std::fclose(f);
+  }
+  const ImageFormat fmt = format_from_path(path);
+  if (fmt == ImageFormat::Webp || sniff_webp_header(head, head_n)) {
+    std::vector<std::uint8_t> bytes;
+    std::string err;
+    if (read_file_bytes(path, bytes, err) &&
+        webp_header_size(bytes.data(), bytes.size(), width, height)) {
+      return true;
+    }
+  }
+  if (fmt == ImageFormat::Ico || sniff_ico_header(head, head_n)) {
+    std::vector<std::uint8_t> bytes;
+    std::string err;
+    if (read_file_bytes(path, bytes, err) &&
+        ico_header_size(bytes.data(), bytes.size(), width, height)) {
+      return true;
+    }
+  }
   int w = 0;
   int h = 0;
   if (gdk_pixbuf_get_file_info(path.c_str(), &w, &h) == nullptr || w < 1 || h < 1) {
@@ -498,6 +568,39 @@ bool flat_image_header_size(const std::string& path, int& width, int& height) {
 
 LoadedImage load_flat_image(const std::string& path) {
   LoadedImage out;
+  std::uint8_t head[16] = {};
+  std::size_t head_n = 0;
+  if (FILE* f = std::fopen(path.c_str(), "rb"); f != nullptr) {
+    head_n = std::fread(head, 1, sizeof(head), f);
+    std::fclose(f);
+  }
+  const ImageFormat fmt = format_from_path(path);
+  if (fmt == ImageFormat::Webp || sniff_webp_header(head, head_n)) {
+    ++g_flat_decodes;
+    std::vector<std::uint8_t> bytes;
+    if (!read_file_bytes(path, bytes, out.error)) {
+      return out;
+    }
+    if (!decode_webp_memory(bytes.data(), bytes.size(), out.rgba, out.width, out.height,
+                            out.error)) {
+      return out;
+    }
+    out.layer_name = basename_no_ext(path);
+    return out;
+  }
+  if (fmt == ImageFormat::Ico || sniff_ico_header(head, head_n)) {
+    ++g_flat_decodes;
+    std::vector<std::uint8_t> bytes;
+    if (!read_file_bytes(path, bytes, out.error)) {
+      return out;
+    }
+    if (!decode_ico_memory(bytes.data(), bytes.size(), out.rgba, out.width, out.height,
+                           out.error)) {
+      return out;
+    }
+    out.layer_name = basename_no_ext(path);
+    return out;
+  }
   {
     // Refuse decode bombs from the header before allocating the pixels.
     int info_w = 0;

@@ -723,3 +723,15 @@ test_review_095_2_ui = executable(
   install: false,
 )
 test('review_095_2_ui', test_review_095_2_ui, timeout: 120)
+
+# 1.1.0-5 QA round 1 regression tests (WebP/ICO round-trip, Scale2x/3x max side,
+# perspective convexity/bounds, pixel font height cap, 0444 read-only refusal).
+test_qa_110_5 = executable(
+  'test_qa_110_5',
+  files('tests/test_qa_110_5.cpp'),
+  include_directories: lunduke_paint_inc,
+  link_with: lunduke_paint_core,
+  dependencies: [gdkpixbuf_dep, glib_dep, libarchive_dep, pugixml_dep],
+  install: false,
+)
+test('qa_110_5', test_qa_110_5)

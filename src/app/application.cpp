@@ -71,6 +71,9 @@ bool Application::ensure_window() {
   window_ = new MainWindow();
   add_window(*window_);
   window_->signal_hide().connect([this]() {
+    if (window_ != nullptr && window_->suppress_hide_delete()) {
+      return;
+    }
     MainWindow* dying = window_;
     window_ = nullptr;
     delete dying;
@@ -129,7 +132,7 @@ void Application::on_action_save_as() {
 }
 
 void Application::on_action_quit() {
-  if (window_ != nullptr && !window_->confirm_close()) {
+  if (window_ != nullptr && (window_->opens_must_wait() || !window_->confirm_close())) {
     return;
   }
   quit();

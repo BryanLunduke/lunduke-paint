@@ -835,6 +835,7 @@ bool CanvasView::on_area_button_press(GdkEventButton* event) {
   cancel_intro();
   if (fatbits_close_hit(event->x, event->y)) {
     set_fatbits(false);
+    signal_fatbits_changed_.emit(false);
     return true;
   }
   area_.grab_focus();
@@ -934,6 +935,7 @@ void CanvasView::set_fatbits(bool enabled) {
     return;
   }
   fatbits_ = enabled;
+  fatbits_cache_valid_ = false;
   queue_draw();
 }
 
@@ -1592,35 +1594,62 @@ void CanvasView::draw_fatbits(const Cairo::RefPtr<Cairo::Context>& cr) {
   cr->set_source_rgb(0.95, 0.95, 0.95);
   cr->rectangle(fatbits_x_ + 1, fatbits_y_ + 1, box + 2, box + 2);
   cr->fill();
-  for (int y = 0; y < box; ++y) {
-    for (int x = 0; x < box; ++x) {
-      const int sx = cx - half + x;
-      const int sy = cy - half + y;
-      Color c{255, 255, 255, 255};
-      if (sx >= 0 && sy >= 0 && sx < canvas_width() && sy < canvas_height()) {
-        c = sample_pixel(sx, sy);
-      }
-      if (c.a < 255) {
-        const bool dark = ((sx / 4) + (sy / 4)) & 1;
-        const Color chk = dark ? checker_dark_ : checker_light_;
-        const int a = c.a;
-        c.r = static_cast<std::uint8_t>((c.r * a + chk.r * (255 - a)) / 255);
-        c.g = static_cast<std::uint8_t>((c.g * a + chk.g * (255 - a)) / 255);
-        c.b = static_cast<std::uint8_t>((c.b * a + chk.b * (255 - a)) / 255);
-      }
-      cr->set_source_rgb(c.r / 255.0, c.g / 255.0, c.b / 255.0);
-      cr->rectangle(fatbits_x_ + 2 + x, fatbits_y_ + 2 + y, 1, 1);
-      cr->fill();
-    }
+  if (!fatbits_surface_ || fatbits_surface_->get_width() != box ||
+      fatbits_surface_->get_height() != box) {
+    fatbits_surface_ = Cairo::ImageSurface::create(Cairo::FORMAT_RGB24, box, box);
+    fatbits_cache_valid_ = false;
   }
+  const std::uint64_t serial = document_->edit_serial();
+  const bool live_tool = composite_tool_ || (tool_ != nullptr && tool_->is_stroking());
+  if (!fatbits_cache_valid_ || live_tool || fatbits_cache_cx_ != cx || fatbits_cache_cy_ != cy ||
+      fatbits_cache_serial_ != serial) {
+    fatbits_surface_->flush();
+    std::uint8_t* data = fatbits_surface_->get_data();
+    const int stride = fatbits_surface_->get_stride();
+    for (int y = 0; y < box; ++y) {
+      auto* row = reinterpret_cast<std::uint32_t*>(data + static_cast<std::size_t>(y) * stride);
+      const int sy = cy - half + y;
+      for (int x = 0; x < box; ++x) {
+        const int sx = cx - half + x;
+        Color c{255, 255, 255, 255};
+        if (sx >= 0 && sy >= 0 && sx < canvas_width() && sy < canvas_height()) {
+          c = sample_pixel(sx, sy);
+        }
+        if (c.a < 255) {
+          const bool dark = ((sx / 4) + (sy / 4)) & 1;
+          const Color chk = dark ? checker_dark_ : checker_light_;
+          const int a = c.a;
+          c.r = static_cast<std::uint8_t>((c.r * a + chk.r * (255 - a)) / 255);
+          c.g = static_cast<std::uint8_t>((c.g * a + chk.g * (255 - a)) / 255);
+          c.b = static_cast<std::uint8_t>((c.b * a + chk.b * (255 - a)) / 255);
+        }
+        row[x] = (static_cast<std::uint32_t>(c.r) << 16) |
+                 (static_cast<std::uint32_t>(c.g) << 8) | static_cast<std::uint32_t>(c.b);
+      }
+    }
+    fatbits_surface_->mark_dirty();
+    fatbits_cache_cx_ = cx;
+    fatbits_cache_cy_ = cy;
+    fatbits_cache_serial_ = serial;
+    fatbits_cache_valid_ = !live_tool;
+  }
+  cr->save();
+  cr->rectangle(fatbits_x_ + 2, fatbits_y_ + 2, box, box);
+  cr->clip();
+  cr->set_source(fatbits_surface_, fatbits_x_ + 2, fatbits_y_ + 2);
+  cr->paint();
+  cr->restore();
   cr->set_source_rgba(1.0, 0.2, 0.2, 0.9);
   cr->rectangle(fatbits_x_ + 2 + half - 1, fatbits_y_ + 2 + half - 1, 3, 3);
   cr->stroke();
+  cr->set_source_rgba(0.10, 0.10, 0.10, 0.85);
+  cr->rectangle(fatbits_x_ + fatbits_w_ - 14, fatbits_y_ + 1, 13, 13);
+  cr->fill();
   cr->set_source_rgb(0.95, 0.95, 0.95);
-  cr->set_line_width(1.0);
-  cr->move_to(fatbits_x_ + fatbits_w_ - 11, fatbits_y_ + 3);
-  cr->line_to(fatbits_x_ + fatbits_w_ - 3, fatbits_y_ + 11);
-  cr->move_to(fatbits_x_ + fatbits_w_ - 3, fatbits_y_ + 3);
+  cr->set_line_width(1.5);
+  cr->move_to(fatbits_x_ + fatbits_w_ - 11, fatbits_y_ + 4);
+  cr->line_to(fatbits_x_ + fatbits_w_ - 4, fatbits_y_ + 11);
+  cr->move_to(fatbits_x_ + fatbits_w_ - 4, fatbits_y_ + 4);
   cr->line_to(fatbits_x_ + fatbits_w_ - 11, fatbits_y_ + 11);
   cr->stroke();
   cr->restore();

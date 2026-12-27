@@ -291,7 +291,7 @@ MainWindow::MainWindow() {
   signal_drag_data_received().connect(sigc::mem_fun(*this, &MainWindow::on_drag_data_received));
   recovery_timer_ = Glib::signal_timeout().connect_seconds(
       sigc::mem_fun(*this, &MainWindow::on_recovery_tick), 30);
-  Glib::signal_idle().connect([this]() {
+  recovery_idle_conn_ = Glib::signal_idle().connect([this]() {
     offer_recovery();
     return false;
   });
@@ -300,6 +300,8 @@ MainWindow::MainWindow() {
 MainWindow::~MainWindow() {
   toolbox_.set_tool_options(nullptr);
   recovery_timer_.disconnect();
+  recovery_idle_conn_.disconnect();
+  recenter_idle_conn_.disconnect();
   deferred_open_timer_.disconnect();
   // The notebook outlives workspace_ during member destruction. Its pages
   // are shown now, so removing them emits switch-page; that must not reach
@@ -519,6 +521,11 @@ void MainWindow::build_ui() {
       document().set_view_zoom(canvas_.zoom());
     }
     update_chrome();
+  });
+  canvas_.signal_fatbits_changed().connect([this](bool enabled) {
+    prefs_.fatbits = enabled;
+    prefs_.save();
+    show_status(enabled ? "FatBits preview on" : "FatBits preview off");
   });
 
   add(root_);
@@ -1106,7 +1113,8 @@ void MainWindow::on_toggle_right_dock() {
   right_sidebar_.set_visible(!right_sidebar_.get_visible());
   // Dock show/hide changes the canvas pane size; force a resize pass then re-center.
   queue_resize();
-  Glib::signal_idle().connect([this]() {
+  recenter_idle_conn_.disconnect();
+  recenter_idle_conn_ = Glib::signal_idle().connect([this]() {
     canvas_.recenter_in_viewport();
     return false;
   });
@@ -1532,6 +1540,19 @@ bool MainWindow::confirm_close() {
 }
 
 bool MainWindow::on_delete_event(GdkEventAny* event) {
+  if (opens_must_wait()) {
+    GList* tops = gtk_window_list_toplevels();
+    for (GList* item = tops; item != nullptr; item = item->next) {
+      GtkWindow* top = GTK_WINDOW(item->data);
+      if (static_cast<const void*>(top) != static_cast<const void*>(gobj()) &&
+          gtk_widget_get_visible(GTK_WIDGET(top)) && gtk_window_get_modal(top)) {
+        gtk_window_present(top);
+        break;
+      }
+    }
+    g_list_free(tops);
+    return true;
+  }
   if (!confirm_close()) {
     return true;
   }
@@ -1854,6 +1875,8 @@ std::string MainWindow::choose_open_path() {
   all->add_pattern("*.jpeg");
   all->add_pattern("*.bmp");
   all->add_pattern("*.gif");
+  all->add_pattern("*.webp");
+  all->add_pattern("*.ico");
   dialog.add_filter(all);
   auto ora = Gtk::FileFilter::create();
   ora->set_name("OpenRaster (*.ora)");
@@ -1876,6 +1899,14 @@ std::string MainWindow::choose_open_path() {
   gif->set_name("GIF");
   gif->add_pattern("*.gif");
   dialog.add_filter(gif);
+  auto webp = Gtk::FileFilter::create();
+  webp->set_name("WebP");
+  webp->add_pattern("*.webp");
+  dialog.add_filter(webp);
+  auto ico = Gtk::FileFilter::create();
+  ico->set_name("ICO");
+  ico->add_pattern("*.ico");
+  dialog.add_filter(ico);
   if (dialog.run() != Gtk::RESPONSE_ACCEPT) {
     return {};
   }
@@ -1975,17 +2006,24 @@ bool MainWindow::choose_save_path(std::string& path, ImageFormat& format) {
   }
   // The chooser confirmed the typed name. An appended extension is a different
   // file, so confirm before replacing that one too.
-  if (accepted && path != chosen && Glib::file_test(path, Glib::FILE_TEST_EXISTS)) {
-    Gtk::MessageDialog overwrite(*this, "A file named \"" + Glib::path_get_basename(path) +
-                                             "\" already exists. Replace it?",
-                                 false, Gtk::MESSAGE_QUESTION, Gtk::BUTTONS_NONE, true);
-    overwrite.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
-    overwrite.add_button("_Replace", Gtk::RESPONSE_ACCEPT);
-    if (overwrite.run() != Gtk::RESPONSE_ACCEPT) {
-      return false;
-    }
+  if (accepted && path != chosen && !confirm_overwrite_if_exists(path)) {
+    return false;
   }
   return accepted;
+}
+
+bool MainWindow::confirm_overwrite_if_exists(const std::string& path) {
+  if (!Glib::file_test(path, Glib::FILE_TEST_EXISTS)) {
+    return true;
+  }
+  Gtk::MessageDialog overwrite(*this,
+                               "A file named \"" + Glib::path_get_basename(path) +
+                                   "\" already exists. Replace it?",
+                               false, Gtk::MESSAGE_QUESTION, Gtk::BUTTONS_NONE, true);
+  overwrite.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
+  overwrite.add_button("_Replace", Gtk::RESPONSE_ACCEPT);
+  overwrite.set_default_response(Gtk::RESPONSE_CANCEL);
+  return overwrite.run() == Gtk::RESPONSE_ACCEPT;
 }
 
 
@@ -2304,8 +2342,28 @@ void MainWindow::action_scale() {
   if (dialog.run() != Gtk::RESPONSE_OK) {
     return;
   }
-  const int nw = dialog.image_width();
-  const int nh = dialog.image_height();
+  int nw = dialog.image_width();
+  int nh = dialog.image_height();
+  const int method = dialog.interpolation();
+  if (method == 2 || method == 3) {
+    const int factor = method == 2 ? 2 : 3;
+    const std::int64_t cw = static_cast<std::int64_t>(document().width()) * factor;
+    const std::int64_t ch = static_cast<std::int64_t>(document().height()) * factor;
+    bool exceeds = cw > kHardMaxSide || ch > kHardMaxSide;
+    for (int i = 0; !exceeds && i < document().layers().count(); ++i) {
+      const Layer& layer = document().layers().at(i);
+      if (static_cast<std::int64_t>(layer.width()) * factor > kHardMaxSide ||
+          static_cast<std::int64_t>(layer.height()) * factor > kHardMaxSide) {
+        exceeds = true;
+      }
+    }
+    if (exceeds) {
+      warn_size(kHardMaxSide + 1, kHardMaxSide + 1);
+      return;
+    }
+    nw = static_cast<int>(cw);
+    nh = static_cast<int>(ch);
+  }
   if (!warn_size(nw, nh)) {
     return;
   }
@@ -2316,7 +2374,7 @@ void MainWindow::action_scale() {
   xform.new_w = nw;
   xform.new_h = nh;
   xform.nearest = dialog.nearest();
-  xform.scale_method = dialog.interpolation();
+  xform.scale_method = method;
   commit_stack_transform("Scale", xform);
 }
 
@@ -3983,57 +4041,78 @@ void MainWindow::action_paste_as_layer() {
 }
 
 void MainWindow::action_new_screenshot() {
-  Gtk::Dialog dialog("New from Screenshot", *this, true);
-  dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
-  dialog.add_button("_Capture", Gtk::RESPONSE_OK);
-  dialog.set_default_response(Gtk::RESPONSE_OK);
-  Gtk::RadioButton whole("Whole screen");
-  Gtk::RadioButton window("Active window");
-  Gtk::RadioButton region("Selected region");
-  Gtk::RadioButton::Group group = whole.get_group();
-  window.set_group(group);
-  region.set_group(group);
-  whole.set_active(true);
-  Gtk::SpinButton delay;
-  delay.set_range(0, 10);
-  delay.set_value(1);
-  delay.set_digits(0);
-  Gtk::SpinButton rx, ry, rw, rh;
-  rx.set_range(0, 16384);
-  ry.set_range(0, 16384);
-  rw.set_range(1, 16384);
-  rh.set_range(1, 16384);
-  rw.set_value(320);
-  rh.set_value(200);
-  auto* box = dialog.get_content_area();
-  box->pack_start(whole, Gtk::PACK_SHRINK);
-  box->pack_start(window, Gtk::PACK_SHRINK);
-  box->pack_start(region, Gtk::PACK_SHRINK);
-  box->pack_start(*Gtk::manage(new Gtk::Label("Delay (seconds)")), Gtk::PACK_SHRINK);
-  box->pack_start(delay, Gtk::PACK_SHRINK);
-  dialog.show_all();
-  if (dialog.run() != Gtk::RESPONSE_OK) {
-    return;
-  }
   ScreenshotKind kind = ScreenshotKind::WholeScreen;
-  if (window.get_active()) {
-    kind = ScreenshotKind::ActiveWindow;
-  } else if (region.get_active()) {
-    kind = ScreenshotKind::Region;
+  int delay_sec = 1;
+  {
+    Gtk::Dialog dialog("New from Screenshot", *this, true);
+    dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
+    dialog.add_button("C_apture", Gtk::RESPONSE_OK);
+    dialog.set_default_response(Gtk::RESPONSE_OK);
+    Gtk::RadioButton whole("Whole screen");
+    Gtk::RadioButton window("Active window");
+    Gtk::RadioButton region("Selected region");
+    Gtk::RadioButton::Group group = whole.get_group();
+    window.set_group(group);
+    region.set_group(group);
+    whole.set_active(true);
+    Gtk::SpinButton delay;
+    delay.set_range(0, 10);
+    delay.set_value(1);
+    delay.set_digits(0);
+    auto* box = dialog.get_content_area();
+    box->pack_start(whole, Gtk::PACK_SHRINK);
+    box->pack_start(window, Gtk::PACK_SHRINK);
+    box->pack_start(region, Gtk::PACK_SHRINK);
+    box->pack_start(*Gtk::manage(new Gtk::Label("Delay (seconds)")), Gtk::PACK_SHRINK);
+    box->pack_start(delay, Gtk::PACK_SHRINK);
+    dialog.show_all();
+    if (dialog.run() != Gtk::RESPONSE_OK) {
+      return;
+    }
+    if (window.get_active()) {
+      kind = ScreenshotKind::ActiveWindow;
+    } else if (region.get_active()) {
+      kind = ScreenshotKind::Region;
+    }
+    delay_sec = delay.get_value_as_int();
+    dialog.hide();
   }
+  struct SuppressHideDeleteGuard {
+    MainWindow& self;
+    Glib::RefPtr<Gtk::Application> app;
+    explicit SuppressHideDeleteGuard(MainWindow& s) : self(s), app(s.get_application()) {
+      ++self.suppress_hide_delete_depth_;
+      if (app) {
+        app->hold();
+      }
+    }
+    ~SuppressHideDeleteGuard() {
+      if (app) {
+        if (!self.get_application()) {
+          app->add_window(self);
+        }
+        app->release();
+      }
+      --self.suppress_hide_delete_depth_;
+    }
+  };
+  const SuppressHideDeleteGuard hide_guard(*this);
   hide();
-  const int wait_ms = delay.get_value_as_int() * 1000;
+  while (Glib::MainContext::get_default()->pending()) {
+    Glib::MainContext::get_default()->iteration(false);
+  }
+  const int wait_ms = delay_sec * 1000;
   if (wait_ms > 0) {
-    Gtk::Dialog countdown("Capturing screenshot", *this, true);
+    Gtk::Dialog countdown("Capturing screenshot", false);
     countdown.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
     Gtk::Label tick;
     countdown.get_content_area()->pack_start(tick, Gtk::PACK_SHRINK);
     countdown.show_all();
-    int left = delay.get_value_as_int();
+    int left = delay_sec;
     bool cancelled = false;
     tick.set_text("Capturing in " + std::to_string(left) + "…");
     countdown.signal_response().connect([&](int response) {
-      if (response == Gtk::RESPONSE_CANCEL) {
+      if (response == Gtk::RESPONSE_CANCEL || response == Gtk::RESPONSE_DELETE_EVENT) {
         cancelled = true;
       }
     });
@@ -4051,6 +4130,9 @@ void MainWindow::action_new_screenshot() {
       }
     }
     countdown.hide();
+    while (Glib::MainContext::get_default()->pending()) {
+      Glib::MainContext::get_default()->iteration(false);
+    }
     if (cancelled) {
       show();
       present();
@@ -4116,9 +4198,13 @@ void MainWindow::action_save_webp() {
   if (dialog.run() != Gtk::RESPONSE_ACCEPT) {
     return;
   }
-  std::string path = dialog.get_filename();
+  const std::string chosen = dialog.get_filename();
+  std::string path = chosen;
   if (format_from_path(path) != ImageFormat::Webp) {
     path += ".webp";
+  }
+  if (path != chosen && !confirm_overwrite_if_exists(path)) {
+    return;
   }
   webp_lossless_ = lossless.get_active();
   webp_quality_ = quality.get_value_as_int();
@@ -4176,9 +4262,13 @@ void MainWindow::action_save_ico() {
   if (dialog.run() != Gtk::RESPONSE_ACCEPT) {
     return;
   }
-  std::string path = dialog.get_filename();
+  const std::string chosen = dialog.get_filename();
+  std::string path = chosen;
   if (format_from_path(path) != ImageFormat::Ico) {
     path += ".ico";
+  }
+  if (path != chosen && !confirm_overwrite_if_exists(path)) {
+    return;
   }
   if (!rebind_save_target()) {
     return;
@@ -4335,15 +4425,26 @@ void MainWindow::action_palette_save() {
   if (dialog.run() != Gtk::RESPONSE_ACCEPT) {
     return;
   }
-  std::string path = dialog.get_filename();
+  const std::string chosen = dialog.get_filename();
+  std::string path = chosen;
+  std::string suffix;
+  if (path.size() >= 4) {
+    suffix = path.substr(path.size() - 4);
+    for (char& ch : suffix) {
+      ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+  }
   std::string error;
   const auto& pal = colors_panel_.palette();
   bool ok = false;
-  if (path.size() >= 4 && path.substr(path.size() - 4) == ".pal") {
+  if (suffix == ".pal") {
     ok = save_pal(path, pal.data(), static_cast<int>(pal.size()), error);
   } else {
-    if (path.size() < 4 || path.substr(path.size() - 4) != ".gpl") {
+    if (suffix != ".gpl") {
       path += ".gpl";
+      if (!confirm_overwrite_if_exists(path)) {
+        return;
+      }
     }
     ok = save_gpl(path, "Lunduke Paint", pal.data(), static_cast<int>(pal.size()), error);
   }

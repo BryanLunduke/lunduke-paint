@@ -102,10 +102,18 @@ bool perspective_quad_valid(const Quad& dest) {
   if (std::fabs(area) < 1.0) {
     return false;
   }
+  int sign = 0;
   for (int i = 0; i < 4; ++i) {
     const int j = (i + 1) % 4;
     const int k = (i + 2) % 4;
-    if (std::fabs(cross(dest.x[i], dest.y[i], dest.x[j], dest.y[j], dest.x[k], dest.y[k])) < 1e-6) {
+    const double c = cross(dest.x[i], dest.y[i], dest.x[j], dest.y[j], dest.x[k], dest.y[k]);
+    if (std::fabs(c) < 1e-6) {
+      return false;
+    }
+    const int s = c > 0.0 ? 1 : -1;
+    if (sign == 0) {
+      sign = s;
+    } else if (sign != s) {
       return false;
     }
   }
@@ -167,6 +175,10 @@ SampledPixels perspective_warp_nearest(const std::uint8_t* src, int width, int h
       }
       const double u = (h[0] * dx + h[1] * dy + h[2]) / w;
       const double v = (h[3] * dx + h[4] * dy + h[5]) / w;
+      if (!std::isfinite(u) || !std::isfinite(v) || u < 0.0 || v < 0.0 ||
+          u >= static_cast<double>(width) || v >= static_cast<double>(height)) {
+        continue;
+      }
       const int sx = static_cast<int>(std::floor(u));
       const int sy = static_cast<int>(std::floor(v));
       if (sx < 0 || sy < 0 || sx >= width || sy >= height) {

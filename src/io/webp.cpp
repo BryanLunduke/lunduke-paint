@@ -2,6 +2,9 @@
 
 #include "io/webp.hpp"
 
+#include "io/image_io.hpp"
+
+#include <webp/decode.h>
 #include <webp/encode.h>
 
 namespace lundukepaint {
@@ -36,6 +39,63 @@ bool encode_webp_memory(const std::uint8_t* rgba, int width, int height, int str
   }
   out.assign(encoded, encoded + size);
   WebPFree(encoded);
+  return true;
+}
+
+bool webp_header_size(const std::uint8_t* data, std::size_t size, int& width, int& height) {
+  width = 0;
+  height = 0;
+  if (data == nullptr || size < 12) {
+    return false;
+  }
+  int w = 0;
+  int h = 0;
+  if (WebPGetInfo(data, size, &w, &h) == 0 || w < 1 || h < 1) {
+    return false;
+  }
+  width = w;
+  height = h;
+  return true;
+}
+
+bool decode_webp_memory(const std::uint8_t* data, std::size_t size, std::vector<std::uint8_t>& rgba,
+                        int& width, int& height, std::string& error) {
+  rgba.clear();
+  width = 0;
+  height = 0;
+  if (data == nullptr || size < 12) {
+    error = "Truncated or corrupt WebP";
+    return false;
+  }
+  int w = 0;
+  int h = 0;
+  if (WebPGetInfo(data, size, &w, &h) == 0 || w < 1 || h < 1) {
+    error = "Could not decode WebP";
+    return false;
+  }
+  if (w > kHardMaxSide || h > kHardMaxSide) {
+    error = "Image is larger than 16384 on a side";
+    return false;
+  }
+  std::uint8_t* decoded = WebPDecodeRGBA(data, size, &w, &h);
+  if (decoded == nullptr || w < 1 || h < 1) {
+    if (decoded != nullptr) {
+      WebPFree(decoded);
+    }
+    error = "Could not decode WebP";
+    return false;
+  }
+  if (w > kHardMaxSide || h > kHardMaxSide) {
+    WebPFree(decoded);
+    error = "Image is larger than 16384 on a side";
+    return false;
+  }
+  const std::size_t bytes =
+      static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * static_cast<std::size_t>(4);
+  rgba.assign(decoded, decoded + bytes);
+  WebPFree(decoded);
+  width = w;
+  height = h;
   return true;
 }
 
