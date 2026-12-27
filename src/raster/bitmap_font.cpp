@@ -158,7 +158,8 @@ int next_codepoint(const std::string& text, std::size_t& i) {
 }
 
 bool render_pixel_font(const std::string& text, PixelFont font, int scale, Color color,
-                       std::vector<std::uint8_t>& rgba, int& width, int& height, int wrap_px) {
+                       std::vector<std::uint8_t>& rgba, int& width, int& height, int wrap_px,
+                       int max_height_px) {
   rgba.clear();
   width = 0;
   height = 0;
@@ -174,7 +175,13 @@ bool render_pixel_font(const std::string& text, PixelFont font, int scale, Color
   const int adv = pixel_font_advance(font);
   const int gh = pixel_font_height(font);
   const int cell = adv * scale;
-  const int max_cols = wrap_px > 0 ? std::max(1, wrap_px / std::max(1, cell)) : 0;
+  const int line_h = (gh + 1) * scale;
+  const int hard_cols = std::max(1, kHardMaxSide / std::max(1, cell));
+  const int max_cols = wrap_px > 0 ? std::min(hard_cols, std::max(1, wrap_px / std::max(1, cell)))
+                                   : hard_cols;
+  const int effective_max_h =
+      max_height_px > 0 ? std::min(max_height_px, kHardMaxSide) : kHardMaxSide;
+  const int max_lines = std::max(1, effective_max_h / std::max(1, line_h));
   std::vector<int> cps;
   for (std::size_t i = 0; i < text.size();) {
     cps.push_back(next_codepoint(text, i));
@@ -186,6 +193,9 @@ bool render_pixel_font(const std::string& text, PixelFont font, int scale, Color
     if (cp == '\n' || (max_cols > 0 && cols >= max_cols && cp != '\n')) {
       widest = std::max(widest, cols);
       cols = 0;
+      if (lines >= max_lines) {
+        break;
+      }
       ++lines;
       if (cp == '\n') {
         continue;
@@ -193,21 +203,29 @@ bool render_pixel_font(const std::string& text, PixelFont font, int scale, Color
     }
     ++cols;
   }
-  widest = std::max(widest, cols);
+  widest = std::min(hard_cols, std::max(widest, cols));
   if (widest < 1) {
     widest = 1;
   }
   width = widest * cell;
-  height = lines * (gh + 1) * scale;
+  height = std::min(effective_max_h, lines * line_h);
+  if (height < line_h) {
+    height = std::min(kHardMaxSide, line_h);
+  }
   rgba.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4, 0);
   int cx = 0;
   int cy = 0;
   int col = 0;
+  int line_idx = 0;
   for (int cp : cps) {
     if (cp == '\n' || (max_cols > 0 && col >= max_cols)) {
       cx = 0;
       col = 0;
-      cy += (gh + 1) * scale;
+      ++line_idx;
+      cy += line_h;
+      if (line_idx >= max_lines || cy + line_h > height) {
+        break;
+      }
       if (cp == '\n') {
         continue;
       }

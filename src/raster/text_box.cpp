@@ -319,7 +319,7 @@ bool render_text_box(const TextBoxState& state, std::vector<std::uint8_t>& rgba,
         state.pixel_font == "pixel8x8" ? PixelFont::Font8x8 : PixelFont::Font5x7;
     const int scale = std::max(1, state.size_pt / pixel_font_height(font));
     if (!render_pixel_font(state.text, font, scale, state.color, rgba, width, height,
-                           text_box_content_width(state))) {
+                           text_box_content_width(state), text_box_content_height(state))) {
       fill_metrics(nullptr, state, out_metrics);
       return false;
     }

@@ -1,3 +1,30 @@
+lunduke-paint (1.1.0-5) unstable; urgency=medium
+
+  * Fix crash in File -> New from Screenshot caused by signal_hide() deleting
+    MainWindow during temporary hide; remove unused spinbuttons, fix duplicate
+    _C mnemonic, and honor Escape/close during countdown (C1, M5, Cos1).
+  * Ignore window close / quit while a modal dialog or nested save loop is
+    active so MainWindow cannot be destroyed underneath dialog.run() (H1).
+  * Add WebP and PNG/DIB ICO decoding in load_flat_image() and include *.webp
+    and *.ico in File -> Open so exported files round-trip cleanly (H2).
+  * Enforce the 16384 hard side limit for Scale2x/Scale3x across the canvas
+    and every layer in both action_scale() and place_scale_method() (H3).
+  * Render a frozen desktop snapshot behind the screenshot region picker so it
+    works without a compositor; add X11 error traps and fix GdkWindow ref
+    ownership in active-window capture (H4).
+  * Track and disconnect MainWindow idle callbacks on destruction (M1).
+  * Prompt for overwrite confirmation after auto-appending .webp, .ico, or
+    .gpl extensions, and compare .pal/.gpl case-insensitively (M2, L3).
+  * Require strict convexity in perspective_quad_valid() and validate finite
+    in-range coordinates before float-to-int casts (M3).
+  * Cache the 96x96 FatBits preview into a Cairo::ImageSurface, sync prefs
+    when closed via its X button, and add a dark backing behind the X (M4).
+  * Cap render_pixel_font() height/width to kHardMaxSide, fix PixelateTool
+    cancel invalidation coordinates, refuse overwriting 0444 read-only files,
+    and list libx11-dev explicitly in Build-Depends (L1, L2, L4, L5).
+
+ -- Lunduke Journal <bryan@lunduke.com>  Sun, 27 Dec 2026 13:30:00 -0600
+
 lunduke-paint (1.1.0-4) unstable; urgency=medium
 
   * LCOS 1.1 pixel-art and annotation picks: FatBits 1:1 preview, pixel-perfect

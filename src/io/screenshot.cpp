@@ -11,6 +11,7 @@
 #include <X11/Xlib.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace lundukepaint {
 namespace {
@@ -61,6 +62,7 @@ Window toplevel_frame(Display* dpy, Window win, Window root) {
   return win;
 }
 
+// Always returns a caller-owned reference (g_object_unref when done), or nullptr.
 GdkWindow* focused_window() {
   GdkDisplay* display = gdk_display_get_default();
   if (display == nullptr || !GDK_IS_X11_DISPLAY(display)) {
@@ -71,6 +73,8 @@ GdkWindow* focused_window() {
   GdkWindow* root = gdk_screen_get_root_window(screen);
   const Window xroot = gdk_x11_window_get_xid(root);
   Window active = 0;
+
+  gdk_x11_display_error_trap_push(display);
   Atom net_active = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", True);
   if (net_active != None) {
     Atom type = None;
@@ -95,15 +99,35 @@ GdkWindow* focused_window() {
       active = focus;
     }
   }
+  GdkWindow* result = nullptr;
   if (active == 0) {
-    return root;
+    result = static_cast<GdkWindow*>(g_object_ref(root));
+  } else {
+    active = toplevel_frame(dpy, active, xroot);
+    GdkWindow* found = gdk_x11_window_lookup_for_display(display, active);
+    if (found != nullptr) {
+      result = static_cast<GdkWindow*>(g_object_ref(found));
+    } else {
+      result = gdk_x11_window_foreign_new_for_display(display, active);
+    }
   }
-  active = toplevel_frame(dpy, active, xroot);
-  GdkWindow* found = gdk_x11_window_lookup_for_display(display, active);
-  if (found != nullptr) {
-    return found;
+  gdk_x11_display_error_trap_pop_ignored(display);
+  return result;
+}
+
+GdkPixbuf* safe_capture_window(GdkDisplay* display, GdkWindow* win, int x, int y, int w, int h) {
+  const bool x11 = display != nullptr && GDK_IS_X11_DISPLAY(display);
+  if (x11) {
+    gdk_x11_display_error_trap_push(display);
   }
-  return gdk_x11_window_foreign_new_for_display(display, active);
+  GdkPixbuf* pixbuf = gdk_pixbuf_get_from_window(win, x, y, w, h);
+  if (x11) {
+    if (gdk_x11_display_error_trap_pop(display) != 0 && pixbuf != nullptr) {
+      g_object_unref(pixbuf);
+      pixbuf = nullptr;
+    }
+  }
+  return pixbuf;
 }
 
 }  // namespace
@@ -124,17 +148,26 @@ LoadedImage capture_screenshot(ScreenshotKind kind, int delay_ms, Rect region) {
   int y = 0;
   int w = sw;
   int h = sh;
+  GdkWindow* owned_src = nullptr;
   GdkWindow* src = root;
-  int src_x = 0;
-  int src_y = 0;
   if (kind == ScreenshotKind::ActiveWindow) {
-    src = focused_window();
-    if (src == nullptr) {
-      src = root;
+    owned_src = focused_window();
+    src = owned_src != nullptr ? owned_src : root;
+    const bool x11 = GDK_IS_X11_DISPLAY(display);
+    if (x11) {
+      gdk_x11_display_error_trap_push(display);
     }
+    int src_x = 0;
+    int src_y = 0;
     gdk_window_get_origin(src, &src_x, &src_y);
     w = gdk_window_get_width(src);
     h = gdk_window_get_height(src);
+    (void)src_x;
+    (void)src_y;
+    if (x11 && gdk_x11_display_error_trap_pop(display) != 0) {
+      w = 0;
+      h = 0;
+    }
   } else if (kind == ScreenshotKind::Region) {
     x = std::max(0, region.x);
     y = std::max(0, region.y);
@@ -142,18 +175,25 @@ LoadedImage capture_screenshot(ScreenshotKind kind, int delay_ms, Rect region) {
     h = std::min(region.h, sh - y);
   }
   if (w < 1 || h < 1) {
+    if (owned_src != nullptr) {
+      g_object_unref(owned_src);
+    }
     out.error = "Nothing to capture";
     return out;
   }
   if (w > kHardMaxSide || h > kHardMaxSide) {
+    if (owned_src != nullptr) {
+      g_object_unref(owned_src);
+    }
     out.error = "Image is larger than 16384 on a side";
     return out;
   }
-  GdkPixbuf* pixbuf = gdk_pixbuf_get_from_window(kind == ScreenshotKind::ActiveWindow ? src : root,
-                                                 kind == ScreenshotKind::ActiveWindow ? 0 : x,
-                                                 kind == ScreenshotKind::ActiveWindow ? 0 : y, w, h);
-  (void)src_x;
-  (void)src_y;
+  GdkPixbuf* pixbuf = safe_capture_window(display, kind == ScreenshotKind::ActiveWindow ? src : root,
+                                          kind == ScreenshotKind::ActiveWindow ? 0 : x,
+                                          kind == ScreenshotKind::ActiveWindow ? 0 : y, w, h);
+  if (owned_src != nullptr) {
+    g_object_unref(owned_src);
+  }
   copy_pixbuf(pixbuf, out);
   if (pixbuf != nullptr) {
     g_object_unref(pixbuf);
@@ -172,6 +212,18 @@ bool select_screen_region(Rect& out) {
   GdkWindow* root = gdk_screen_get_root_window(screen);
   const int sw = gdk_window_get_width(root);
   const int sh = gdk_window_get_height(root);
+  if (sw < 1 || sh < 1) {
+    return false;
+  }
+
+  // Capture a frozen snapshot of the desktop before mapping the fullscreen
+  // popup so region selection works identically with or without a compositor.
+  cairo_surface_t* bg_surf = nullptr;
+  GdkPixbuf* bg = safe_capture_window(display, root, 0, 0, sw, sh);
+  if (bg != nullptr) {
+    bg_surf = gdk_cairo_surface_create_from_pixbuf(bg, 1, nullptr);
+    g_object_unref(bg);
+  }
 
   GtkWidget* win = gtk_window_new(GTK_WINDOW_POPUP);
   gtk_window_set_decorated(GTK_WINDOW(win), FALSE);
@@ -192,12 +244,17 @@ bool select_screen_region(Rect& out) {
     bool done = false;
     bool ok = false;
     GtkWidget* win = nullptr;
+    cairo_surface_t* bg_surf = nullptr;
   } state;
   state.win = win;
+  state.bg_surf = bg_surf;
 
-  gtk_widget_set_opacity(win, 0.25);
   g_signal_connect(win, "draw", G_CALLBACK(+[](GtkWidget* widget, cairo_t* cr, gpointer data) -> gboolean {
                      auto* st = static_cast<State*>(data);
+                     if (st->bg_surf != nullptr) {
+                       cairo_set_source_surface(cr, st->bg_surf, 0, 0);
+                       cairo_paint(cr);
+                     }
                      cairo_set_source_rgba(cr, 0, 0, 0, 0.35);
                      cairo_paint(cr);
                      if (st->dragging) {
@@ -205,8 +262,20 @@ bool select_screen_region(Rect& out) {
                        const int y = std::min(st->y0, st->y1);
                        const int w = std::abs(st->x1 - st->x0);
                        const int h = std::abs(st->y1 - st->y0);
-                       cairo_set_source_rgba(cr, 1, 1, 1, 0.9);
-                       cairo_set_line_width(cr, 1);
+                       if (st->bg_surf != nullptr && w > 0 && h > 0) {
+                         cairo_save(cr);
+                         cairo_rectangle(cr, x, y, w, h);
+                         cairo_clip(cr);
+                         cairo_set_source_surface(cr, st->bg_surf, 0, 0);
+                         cairo_paint(cr);
+                         cairo_restore(cr);
+                       }
+                       cairo_set_source_rgba(cr, 0, 0, 0, 0.85);
+                       cairo_set_line_width(cr, 3.0);
+                       cairo_rectangle(cr, x + 0.5, y + 0.5, w, h);
+                       cairo_stroke(cr);
+                       cairo_set_source_rgba(cr, 1, 1, 1, 0.95);
+                       cairo_set_line_width(cr, 1.0);
                        cairo_rectangle(cr, x + 0.5, y + 0.5, w, h);
                        cairo_stroke(cr);
                      }
@@ -277,6 +346,9 @@ bool select_screen_region(Rect& out) {
   gtk_main();
   gdk_seat_ungrab(seat);
   gtk_widget_destroy(win);
+  if (bg_surf != nullptr) {
+    cairo_surface_destroy(bg_surf);
+  }
   if (!state.ok) {
     return false;
   }

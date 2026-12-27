@@ -372,23 +372,31 @@ PlacedPixels place_scale_method(const std::uint8_t* src, int src_w, int src_h, i
                                 int oy, int canvas_w, int canvas_h, int new_w, int new_h,
                                 ScaleMethod method) {
   if (method == ScaleMethod::Scale2x || method == ScaleMethod::Scale3x) {
+    PlacedPixels out;
+    out.width = 0;
+    out.height = 0;
+    if (src == nullptr || src_w < 1 || src_h < 1) {
+      return out;
+    }
     const int factor = method == ScaleMethod::Scale2x ? 2 : 3;
-    int nw = new_w;
-    int nh = new_h;
+    std::int64_t nw64 = new_w;
+    std::int64_t nh64 = new_h;
     int nox = 0;
     int noy = 0;
     if (!(ox == 0 && oy == 0 && src_w == canvas_w && src_h == canvas_h)) {
       nox = ox * factor;
       noy = oy * factor;
-      nw = std::max(1, src_w * factor);
-      nh = std::max(1, src_h * factor);
+      nw64 = std::max<std::int64_t>(1, static_cast<std::int64_t>(src_w) * factor);
+      nh64 = std::max<std::int64_t>(1, static_cast<std::int64_t>(src_h) * factor);
     } else {
-      nw = std::max(1, canvas_w * factor);
-      nh = std::max(1, canvas_h * factor);
+      nw64 = std::max<std::int64_t>(1, static_cast<std::int64_t>(canvas_w) * factor);
+      nh64 = std::max<std::int64_t>(1, static_cast<std::int64_t>(canvas_h) * factor);
     }
-    PlacedPixels out;
-    out.width = nw;
-    out.height = nh;
+    if (nw64 > kHardMaxSide || nh64 > kHardMaxSide) {
+      return out;
+    }
+    out.width = static_cast<int>(nw64);
+    out.height = static_cast<int>(nh64);
     out.offset_x = nox;
     out.offset_y = noy;
     out.pixels.assign(static_cast<std::size_t>(out.width) * static_cast<std::size_t>(out.height) * 4,
