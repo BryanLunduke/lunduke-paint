@@ -492,30 +492,111 @@ int flat_image_decode_count() {
 
 namespace {
 
-bool read_file_bytes(const std::string& path, std::vector<std::uint8_t>& out, std::string& error) {
-  out.clear();
-  FILE* f = std::fopen(path.c_str(), "rb");
-  if (f == nullptr) {
+// Largest .webp/.ico file read fully into memory. 16384x16384 RGBA is 1 GiB
+// decoded, so 512 MiB leaves room for poorly compressed but legitimate files
+// while still bounding a runaway read.
+constexpr std::uint64_t kMaxFlatFileBytes = 512ull * 1024ull * 1024ull;
+
+// Open `path` for reading without blocking on FIFOs and require a regular file.
+// On success returns the fd and fills `file_size`; on failure sets `error`.
+int open_regular_file(const std::string& path, std::uint64_t& file_size, std::string& error) {
+  file_size = 0;
+  const int fd = ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+  if (fd < 0) {
     error = with_errno("Could not open image");
-    return false;
+    return -1;
   }
+  struct stat st {};
+  if (::fstat(fd, &st) != 0) {
+    error = with_errno("Could not read image");
+    ::close(fd);
+    return -1;
+  }
+  if (!S_ISREG(st.st_mode)) {
+    error = "Not a regular file";
+    ::close(fd);
+    return -1;
+  }
+  file_size = st.st_size > 0 ? static_cast<std::uint64_t>(st.st_size) : 0;
+  return fd;
+}
+
+bool read_all_fd(int fd, std::vector<std::uint8_t>& out, std::uint64_t limit, std::string& error) {
   std::uint8_t buf[65536];
   while (true) {
-    const std::size_t n = std::fread(buf, 1, sizeof(buf), f);
-    if (n > 0) {
-      out.insert(out.end(), buf, buf + n);
-    }
-    if (n < sizeof(buf)) {
-      if (std::ferror(f)) {
-        error = with_errno("Could not read image");
-        std::fclose(f);
-        out.clear();
-        return false;
+    const ssize_t n = ::read(fd, buf, sizeof(buf));
+    if (n < 0) {
+      if (errno == EINTR) {
+        continue;
       }
+      error = with_errno("Could not read image");
+      out.clear();
+      return false;
+    }
+    if (n == 0) {
+      return true;
+    }
+    if (out.size() + static_cast<std::size_t>(n) > limit) {
+      error = "Image file is too large to open";
+      out.clear();
+      return false;
+    }
+    out.insert(out.end(), buf, buf + n);
+  }
+}
+
+bool read_file_bytes(const std::string& path, std::vector<std::uint8_t>& out, std::string& error) {
+  out.clear();
+  std::uint64_t file_size = 0;
+  const int fd = open_regular_file(path, file_size, error);
+  if (fd < 0) {
+    return false;
+  }
+  if (file_size > kMaxFlatFileBytes) {
+    error = "Image file is too large to open";
+    ::close(fd);
+    return false;
+  }
+  if (file_size > 0) {
+    out.reserve(static_cast<std::size_t>(file_size));
+  }
+  const bool ok = read_all_fd(fd, out, kMaxFlatFileBytes, error);
+  ::close(fd);
+  return ok;
+}
+
+// Read at most `max_bytes` from the start of a regular file. `file_size`
+// receives the full length so callers can validate offsets beyond the prefix.
+bool read_file_prefix(const std::string& path, std::size_t max_bytes,
+                      std::vector<std::uint8_t>& out, std::uint64_t& file_size,
+                      std::string& error) {
+  out.clear();
+  const int fd = open_regular_file(path, file_size, error);
+  if (fd < 0) {
+    return false;
+  }
+  const std::uint64_t want =
+      file_size < max_bytes ? file_size : static_cast<std::uint64_t>(max_bytes);
+  out.resize(static_cast<std::size_t>(want));
+  std::size_t got = 0;
+  while (got < out.size()) {
+    const ssize_t n = ::read(fd, out.data() + got, out.size() - got);
+    if (n < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      error = with_errno("Could not read image");
+      ::close(fd);
+      out.clear();
+      return false;
+    }
+    if (n == 0) {
       break;
     }
+    got += static_cast<std::size_t>(n);
   }
-  std::fclose(f);
+  ::close(fd);
+  out.resize(got);
   return true;
 }
 
@@ -528,33 +609,92 @@ bool sniff_ico_header(const std::uint8_t* head, std::size_t n) {
          (head[4] != 0 || head[5] != 0);
 }
 
+// Content that GdkPixbuf recognises on its own. Used so a misnamed file (for
+// example a PNG saved as ".webp") is decoded by its content, not its extension.
+bool sniff_pixbuf_format(const std::uint8_t* h, std::size_t n) {
+  if (n >= 8 && std::memcmp(h, "\x89PNG\r\n\x1a\n", 8) == 0) {
+    return true;
+  }
+  if (n >= 3 && h[0] == 0xff && h[1] == 0xd8 && h[2] == 0xff) {
+    return true;  // JPEG
+  }
+  if (n >= 6 && (std::memcmp(h, "GIF87a", 6) == 0 || std::memcmp(h, "GIF89a", 6) == 0)) {
+    return true;
+  }
+  if (n >= 2 && h[0] == 'B' && h[1] == 'M') {
+    return true;  // BMP
+  }
+  if (n >= 4 && (std::memcmp(h, "II*\0", 4) == 0 || std::memcmp(h, "MM\0*", 4) == 0)) {
+    return true;  // TIFF
+  }
+  return false;
+}
+
+enum class FlatKind { Webp, Ico, Other };
+
+// Decide by magic bytes first; only fall back to the extension when the content
+// is not recognisably another supported format. Shared by the header probe and
+// the loader so both treat misnamed files identically.
+FlatKind flat_kind_for(const std::string& path, const std::uint8_t* head, std::size_t n) {
+  if (sniff_webp_header(head, n)) {
+    return FlatKind::Webp;
+  }
+  if (sniff_ico_header(head, n)) {
+    return FlatKind::Ico;
+  }
+  if (sniff_pixbuf_format(head, n)) {
+    return FlatKind::Other;
+  }
+  const ImageFormat fmt = format_from_path(path);
+  if (fmt == ImageFormat::Webp) {
+    return FlatKind::Webp;
+  }
+  if (fmt == ImageFormat::Ico) {
+    return FlatKind::Ico;
+  }
+  return FlatKind::Other;
+}
+
+// WebP dimensions live in the first chunk header (at most 30 bytes in).
+constexpr std::size_t kWebpHeaderProbeBytes = 64;
+// ICO: 6-byte header + 16 bytes per directory entry, at most 65535 entries.
+constexpr std::size_t kIcoDirectoryProbeBytes = 6u + 65535u * 16u;
+
 }  // namespace
 
 bool flat_image_header_size(const std::string& path, int& width, int& height) {
   width = 0;
   height = 0;
-  std::uint8_t head[64] = {};
-  std::size_t head_n = 0;
-  if (FILE* f = std::fopen(path.c_str(), "rb"); f != nullptr) {
-    head_n = std::fread(head, 1, sizeof(head), f);
-    std::fclose(f);
-  }
-  const ImageFormat fmt = format_from_path(path);
-  if (fmt == ImageFormat::Webp || sniff_webp_header(head, head_n)) {
-    std::vector<std::uint8_t> bytes;
+  std::vector<std::uint8_t> head;
+  {
+    std::uint64_t file_size = 0;
     std::string err;
-    if (read_file_bytes(path, bytes, err) &&
+    read_file_prefix(path, 64, head, file_size, err);
+  }
+  const std::size_t head_n = head.size();
+  const FlatKind kind = flat_kind_for(path, head.data(), head_n);
+  if (kind == FlatKind::Webp) {
+    std::vector<std::uint8_t> bytes;
+    std::uint64_t file_size = 0;
+    std::string err;
+    if (read_file_prefix(path, kWebpHeaderProbeBytes, bytes, file_size, err) &&
         webp_header_size(bytes.data(), bytes.size(), width, height)) {
       return true;
     }
-  }
-  if (fmt == ImageFormat::Ico || sniff_ico_header(head, head_n)) {
+  } else if (kind == FlatKind::Ico) {
     std::vector<std::uint8_t> bytes;
+    std::uint64_t file_size = 0;
     std::string err;
-    if (read_file_bytes(path, bytes, err) &&
-        ico_header_size(bytes.data(), bytes.size(), width, height)) {
+    if (read_file_prefix(path, kIcoDirectoryProbeBytes, bytes, file_size, err) &&
+        ico_header_size_prefix(bytes.data(), bytes.size(), file_size, width, height)) {
       return true;
     }
+  }
+  // GdkPixbuf opens the path with a blocking fopen(); never hand it a FIFO,
+  // device, or directory.
+  struct stat st {};
+  if (::stat(path.c_str(), &st) == 0 && !S_ISREG(st.st_mode)) {
+    return false;
   }
   int w = 0;
   int h = 0;
@@ -568,14 +708,14 @@ bool flat_image_header_size(const std::string& path, int& width, int& height) {
 
 LoadedImage load_flat_image(const std::string& path) {
   LoadedImage out;
-  std::uint8_t head[16] = {};
-  std::size_t head_n = 0;
-  if (FILE* f = std::fopen(path.c_str(), "rb"); f != nullptr) {
-    head_n = std::fread(head, 1, sizeof(head), f);
-    std::fclose(f);
+  std::vector<std::uint8_t> head;
+  {
+    std::uint64_t file_size = 0;
+    std::string err;
+    read_file_prefix(path, 64, head, file_size, err);
   }
-  const ImageFormat fmt = format_from_path(path);
-  if (fmt == ImageFormat::Webp || sniff_webp_header(head, head_n)) {
+  const FlatKind kind = flat_kind_for(path, head.data(), head.size());
+  if (kind == FlatKind::Webp) {
     ++g_flat_decodes;
     std::vector<std::uint8_t> bytes;
     if (!read_file_bytes(path, bytes, out.error)) {
@@ -588,7 +728,7 @@ LoadedImage load_flat_image(const std::string& path) {
     out.layer_name = basename_no_ext(path);
     return out;
   }
-  if (fmt == ImageFormat::Ico || sniff_ico_header(head, head_n)) {
+  if (kind == FlatKind::Ico) {
     ++g_flat_decodes;
     std::vector<std::uint8_t> bytes;
     if (!read_file_bytes(path, bytes, out.error)) {

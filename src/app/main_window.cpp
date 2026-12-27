@@ -3036,12 +3036,18 @@ void MainWindow::action_save_gif() {
   if (dialog.run() != Gtk::RESPONSE_ACCEPT) {
     return;
   }
-  std::string path = dialog.get_filename();
+  const std::string chosen = dialog.get_filename();
+  std::string path = chosen;
   if (path.empty()) {
     return;
   }
   if (format_from_path(path) != ImageFormat::Gif) {
     path += ".gif";
+  }
+  // The chooser confirmed the typed name. An appended extension is a different
+  // file, so confirm before replacing that one too.
+  if (path != chosen && !confirm_overwrite_if_exists(path)) {
+    return;
   }
   if (!rebind_save_target()) {
     return;
@@ -4074,6 +4080,8 @@ void MainWindow::action_new_screenshot() {
     } else if (region.get_active()) {
       kind = ScreenshotKind::Region;
     }
+    // Commit text typed into the spin button but not yet activated/tabbed out.
+    delay.update();
     delay_sec = delay.get_value_as_int();
     dialog.hide();
   }
@@ -4082,6 +4090,10 @@ void MainWindow::action_new_screenshot() {
     Glib::RefPtr<Gtk::Application> app;
     explicit SuppressHideDeleteGuard(MainWindow& s) : self(s), app(s.get_application()) {
       ++self.suppress_hide_delete_depth_;
+      // The countdown and region picker are non-modal, so mark the window busy
+      // for the whole capture: app.quit is ignored and second-instance opens
+      // are deferred instead of presenting the hidden window mid-capture.
+      ++self.busy_depth_;
       if (app) {
         app->hold();
       }
@@ -4093,6 +4105,7 @@ void MainWindow::action_new_screenshot() {
         }
         app->release();
       }
+      --self.busy_depth_;
       --self.suppress_hide_delete_depth_;
     }
   };
@@ -4401,8 +4414,13 @@ void MainWindow::action_palette_load() {
   dialog.add_button("_Open", Gtk::RESPONSE_ACCEPT);
   auto filter = Gtk::FileFilter::create();
   filter->set_name("Palettes (*.gpl, *.pal)");
+  // Patterns are case-sensitive on Linux; load_palette_file() is not.
   filter->add_pattern("*.gpl");
   filter->add_pattern("*.pal");
+  filter->add_pattern("*.GPL");
+  filter->add_pattern("*.PAL");
+  filter->add_pattern("*.Gpl");
+  filter->add_pattern("*.Pal");
   dialog.add_filter(filter);
   if (dialog.run() != Gtk::RESPONSE_ACCEPT) {
     return;

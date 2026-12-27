@@ -18,6 +18,11 @@ bool encode_ico_memory(const std::uint8_t* rgba, int width, int height, int stri
 // Read the largest frame's dimensions from a Windows ICO header without decoding pixels.
 bool ico_header_size(const std::uint8_t* data, std::size_t size, int& width, int& height);
 
+// Same as ico_header_size(), but `data` may hold only the header + directory
+// prefix of a file whose full length is `file_size`.
+bool ico_header_size_prefix(const std::uint8_t* data, std::size_t size, std::uint64_t file_size,
+                            int& width, int& height);
+
 // Decode the largest/highest-bpp frame of a Windows ICO (PNG-compressed or BMP/DIB)
 // to straight RGBA (4 bytes/pixel).
 bool decode_ico_memory(const std::uint8_t* data, std::size_t size, std::vector<std::uint8_t>& rgba,

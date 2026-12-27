@@ -44,7 +44,8 @@ struct IcoEntry {
   const std::uint8_t* raw_entry = nullptr;
 };
 
-bool pick_best_ico_entry(const std::uint8_t* data, std::size_t size, IcoEntry& best) {
+bool pick_best_ico_entry_limited(const std::uint8_t* data, std::size_t size,
+                                 std::uint64_t file_size, IcoEntry& best) {
   if (data == nullptr || size < 6) {
     return false;
   }
@@ -68,7 +69,9 @@ bool pick_best_ico_entry(const std::uint8_t* data, std::size_t size, IcoEntry& b
     const int bpp = static_cast<int>(read_u16(e + 6));
     const std::uint32_t bytes = read_u32(e + 8);
     const std::uint32_t offset = read_u32(e + 12);
-    if (bytes == 0 || offset < dir_end || offset > size || bytes > size - offset) {
+    // Frame bounds are checked against the whole file, which may be larger
+    // than the header/directory prefix held in `data`.
+    if (bytes == 0 || offset < dir_end || offset > file_size || bytes > file_size - offset) {
       continue;
     }
     const std::int64_t area = static_cast<std::int64_t>(w) * static_cast<std::int64_t>(h);
@@ -246,6 +249,23 @@ bool encode_ico_memory(const std::uint8_t* rgba, int width, int height, int stri
   for (const auto& frame : frames) {
     out.insert(out.end(), frame.begin(), frame.end());
   }
+  return true;
+}
+
+bool pick_best_ico_entry(const std::uint8_t* data, std::size_t size, IcoEntry& best) {
+  return pick_best_ico_entry_limited(data, size, size, best);
+}
+
+bool ico_header_size_prefix(const std::uint8_t* data, std::size_t size, std::uint64_t file_size,
+                            int& width, int& height) {
+  width = 0;
+  height = 0;
+  IcoEntry best;
+  if (!pick_best_ico_entry_limited(data, size, file_size, best)) {
+    return false;
+  }
+  width = best.width;
+  height = best.height;
   return true;
 }
 

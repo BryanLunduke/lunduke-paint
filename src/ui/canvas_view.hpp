@@ -75,6 +75,8 @@ public:
   bool scanlines() const { return scanlines_; }
   void set_scanlines(bool enabled);
   bool fatbits() const { return fatbits_; }
+  // True when the cached FatBits loupe image matches the current document state.
+  bool fatbits_cache_valid() const { return fatbits_cache_valid_; }
   void set_fatbits(bool enabled);
   void set_checker_colors(Color light, Color dark);
   void set_grid_threshold(int percent);
