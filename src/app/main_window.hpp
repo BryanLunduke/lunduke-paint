@@ -285,6 +285,8 @@ private:
   bool run_adjust_dialog(LivePreviewDialog& dialog, const char* name,
                          const std::function<EffectPreview::EffectFn()>& build_effect);
   void apply_preferences();
+  void sync_view_actions();
+  std::string export_filename_stem();
   bool confirm_overwrite_if_exists(const std::string& path);
 
   Gtk::Box root_{Gtk::ORIENTATION_VERTICAL};
@@ -362,6 +364,13 @@ private:
   Glib::RefPtr<Gio::SimpleAction> layer_lower_action_;
   Glib::RefPtr<Gio::SimpleAction> layer_merge_action_;
   Glib::RefPtr<Gio::SimpleAction> layer_flatten_action_;
+  Glib::RefPtr<Gio::SimpleAction> grid_action_;
+  Glib::RefPtr<Gio::SimpleAction> fatbits_action_;
+  Glib::RefPtr<Gio::SimpleAction> pixel_perfect_action_;
+  Glib::RefPtr<Gio::SimpleAction> snap_grid_action_;
+  Glib::RefPtr<Gio::SimpleAction> right_dock_action_;
+  Glib::RefPtr<Gio::SimpleAction> fullscreen_action_;
+  Glib::RefPtr<Gio::SimpleAction> scanlines_action_;
   Gtk::MenuItem* recent_item_{nullptr};
   int clip_w_ = 0;
   int clip_h_ = 0;

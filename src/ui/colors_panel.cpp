@@ -123,14 +123,22 @@ ColorsPanel::ColorsPanel()
   preset_.set_active(0);
   preset_.set_tooltip_text("Classic palette presets");
   preset_.signal_changed().connect([this]() {
+    if (updating_preset_) {
+      return;
+    }
     const int row = preset_.get_active_row_number();
-    if (row <= 0) {
+    if (row < 0) {
+      return;
+    }
+    if (row == 0) {
       restore_default_palette();
       return;
     }
     const RetroPalette& pal = retro_palette_at(row - 1);
     std::vector<Color> colors(pal.colors, pal.colors + pal.count);
+    applying_preset_ = true;
     set_palette(colors);
+    applying_preset_ = false;
   });
   load_btn_.set_tooltip_text("Load a GIMP .gpl or JASC .pal palette");
   save_btn_.set_tooltip_text("Save the current palette as .gpl or .pal");
@@ -204,11 +212,19 @@ void ColorsPanel::set_palette(const std::vector<Color>& colors) {
     restore_default_palette();
     return;
   }
+  if (!applying_preset_) {
+    updating_preset_ = true;
+    preset_.set_active(-1);
+    updating_preset_ = false;
+  }
   build_palette_grid();
 }
 
 void ColorsPanel::restore_default_palette() {
   palette_.assign(kShadePalette, kShadePalette + kCols * kRows);
+  updating_preset_ = true;
+  preset_.set_active(0);
+  updating_preset_ = false;
   build_palette_grid();
 }
 

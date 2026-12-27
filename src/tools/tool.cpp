@@ -50,8 +50,13 @@ bool Tool::ensure_editable() {
   if (host_ == nullptr) {
     return false;
   }
-  if (host_->document().layers().active_layer().locked()) {
+  const Layer& active = host_->document().layers().active_layer();
+  if (active.locked()) {
     host_->document().notify_blocked("Layer is locked");
+    return false;
+  }
+  if (!active.visible()) {
+    host_->document().notify_blocked("Active layer is hidden");
     return false;
   }
   return true;
@@ -113,6 +118,10 @@ bool Tool::commit_preview(const char* name, Rect dirty) {
   Layer& layer = doc.layers().at(index);
   if (layer.locked()) {
     doc.notify_blocked("Unlock the layer to place the shape");
+    return false;
+  }
+  if (!layer.visible()) {
+    doc.notify_blocked("Active layer is hidden");
     return false;
   }
   auto cmd = PixelPatchCommand::from_layers(layer, doc.layers().tool_layer(), dirty,
