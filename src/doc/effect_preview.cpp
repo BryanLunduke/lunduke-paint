@@ -142,7 +142,8 @@ bool EffectPreview::commit(const std::string& name, const EffectFn& fn) {
                                                 name.empty() ? std::string("Adjust") : name,
                                                 layer_index_);
   if (!command || command->empty()) {
-    document_->notify_invalidated(Rect{0, 0, layer->width(), layer->height()});
+    document_->notify_invalidated(
+        canvas_bounds_of(*layer, Rect{0, 0, layer->width(), layer->height()}));
     return false;
   }
   document_->commit(std::move(command));

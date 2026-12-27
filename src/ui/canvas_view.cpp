@@ -255,6 +255,9 @@ void CanvasView::update_cursor() {
 void CanvasView::set_document(Document* document) {
   cancel_intro();
   document_ = document;
+  // edit_serial() restarts at 0 for every document, so two fresh tabs can
+  // share a serial; drop the cached FatBits loupe on every tab switch.
+  fatbits_cache_valid_ = false;
   hole_cache_valid_ = false;
   hole_cache_.clear();
   drop_composite_cache();
@@ -1134,6 +1137,7 @@ bool CanvasView::on_autoscroll_tick() {
 void CanvasView::set_checker_colors(Color light, Color dark) {
   checker_light_ = light;
   checker_dark_ = dark;
+  fatbits_cache_valid_ = false;
   checker_pattern_.clear();
   invalidate_all();
 }

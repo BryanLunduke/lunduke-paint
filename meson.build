@@ -735,3 +735,18 @@ test_qa_110_5 = executable(
   install: false,
 )
 test('qa_110_5', test_qa_110_5)
+
+# 1.1.0-6 QA round 2 regression tests (bounded WebP/ICO reads, animated WebP
+# error, misnamed PNG fallback, offset-layer no-op invalidation, FatBits cache).
+test_qa_110_6 = executable(
+  'test_qa_110_6',
+  files('tests/test_qa_110_6.cpp', 'src/ui/canvas_view.cpp', 'src/ui/toolbox.cpp',
+        'src/ui/status_bar.cpp', 'src/ui/pattern_strip.cpp', 'src/ui/layers_panel.cpp',
+        'src/ui/intro_howdy.cpp', 'src/tools/tool.cpp', 'src/tools/selection_xform.cpp'),
+  lunduke_paint_resources,
+  include_directories: lunduke_paint_inc,
+  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep, libarchive_dep, pugixml_dep],
+  link_with: lunduke_paint_core,
+  install: false,
+)
+test('qa_110_6', test_qa_110_6, timeout: 120)

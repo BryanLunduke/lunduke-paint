@@ -1,3 +1,26 @@
+lunduke-paint (1.1.0-6) unstable; urgency=medium
+
+  * Keep the window busy for the whole File -> New from Screenshot countdown
+    and region picker so app.quit is ignored and second-instance file opens
+    are deferred (without re-showing the hidden window) until capture
+    finishes (H1).
+  * Prompt for overwrite confirmation when Save as GIF auto-appends .gif to a
+    name that already exists (M1).
+  * Invalidate the cached FatBits loupe on tab switch and checker-colour
+    changes (M2).
+  * Read .webp/.ico files only if they are regular files and at most 512 MiB,
+    and probe their dimensions from a bounded header/directory prefix instead
+    of reading the whole file (M3).
+  * Report offset-layer canvas coordinates when a no-op effect commit clears a
+    live preview (L1).
+  * Report "Animated WebP is not supported" for animated WebP files (L2).
+  * Decide WebP/ICO handling by magic bytes first so a PNG misnamed .webp or
+    .ico opens consistently in the header probe and the loader (L3).
+  * Show *.GPL and *.PAL files in the Load Palette filter, and commit typed
+    screenshot delay text before reading it (L4).
+
+ -- Lunduke Journal <bryan@lunduke.com>  Sun, 27 Dec 2026 14:35:00 -0600
+
 lunduke-paint (1.1.0-5) unstable; urgency=medium
 
   * Fix crash in File -> New from Screenshot caused by signal_hide() deleting

@@ -77,6 +77,14 @@ bool decode_webp_memory(const std::uint8_t* data, std::size_t size, std::vector<
     error = "Image is larger than 16384 on a side";
     return false;
   }
+  {
+    // WebPDecodeRGBA() rejects animated streams with a generic failure; say why.
+    WebPBitstreamFeatures features;
+    if (WebPGetFeatures(data, size, &features) == VP8_STATUS_OK && features.has_animation) {
+      error = "Animated WebP is not supported";
+      return false;
+    }
+  }
   std::uint8_t* decoded = WebPDecodeRGBA(data, size, &w, &h);
   if (decoded == nullptr || w < 1 || h < 1) {
     if (decoded != nullptr) {

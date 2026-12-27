@@ -83,7 +83,9 @@ bool Application::ensure_window() {
 
 void Application::on_activate() {
   const bool created = ensure_window();
-  window_->present();
+  if (!window_->suppress_hide_delete()) {
+    window_->present();
+  }
   if (created) {
     // Fresh empty launch: play_intro() is a no-op unless the Howdy preference
     // is on (default off). A second activation must not replay it.
@@ -94,7 +96,11 @@ void Application::on_activate() {
 void Application::on_open(const Gio::Application::type_vec_files& files, const Glib::ustring& /*hint*/) {
   // No greeting on this path: the user asked for a file, not an empty canvas.
   ensure_window();
-  window_->present();
+  // During a screenshot capture the main window is deliberately hidden; leave
+  // it hidden and let request_open() defer the files until capture finishes.
+  if (!window_->suppress_hide_delete()) {
+    window_->present();
+  }
   for (const auto& file : files) {
     if (!file) {
       continue;
