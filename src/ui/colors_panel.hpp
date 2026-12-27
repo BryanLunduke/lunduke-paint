@@ -71,6 +71,8 @@ private:
   std::vector<Gtk::DrawingArea*> palette_areas_;
   std::vector<Gtk::DrawingArea*> custom_areas_;
   Gtk::DrawingArea* add_area_ = nullptr;
+  bool updating_preset_ = false;
+  bool applying_preset_ = false;
 
   static constexpr int kCols = 9;
   static constexpr int kRows = 5;

@@ -38,6 +38,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <cctype>
 #include <cmath>
 #include <memory>
 
@@ -66,6 +67,7 @@
 #include <gdkmm/pixbuf.h>
 #include <gtkmm/button.h>
 #include <gtkmm/label.h>
+#include <gtkmm/scrolledwindow.h>
 #include <gtkmm/clipboard.h>
 #include <gtkmm/colorchooserdialog.h>
 #include <gtkmm/drawingarea.h>
@@ -143,15 +145,18 @@ MainWindow::MainWindow() {
   set_icon_name(actions::kAppId);
   // Traditional WM decorations: do not call set_titlebar() / GtkHeaderBar.
 
-  add_action(actions::kToggleRightDock, sigc::mem_fun(*this, &MainWindow::on_toggle_right_dock));
+  right_dock_action_ = add_action_bool(
+      actions::kToggleRightDock, sigc::mem_fun(*this, &MainWindow::on_toggle_right_dock), true);
   undo_action_ = add_action(actions::kUndo, sigc::mem_fun(*this, &MainWindow::on_undo));
   redo_action_ = add_action(actions::kRedo, sigc::mem_fun(*this, &MainWindow::on_redo));
   add_action(actions::kZoomIn, [this]() { canvas_.zoom_in(); });
   add_action(actions::kZoomOut, [this]() { canvas_.zoom_out(); });
   add_action(actions::kZoom100, [this]() { canvas_.set_zoom(1.0); });
   add_action(actions::kZoomFit, sigc::mem_fun(*this, &MainWindow::action_zoom_fit));
-  add_action(actions::kToggleGrid, sigc::mem_fun(*this, &MainWindow::action_toggle_grid));
-  add_action(actions::kSnapGrid, sigc::mem_fun(*this, &MainWindow::action_snap_grid));
+  grid_action_ = add_action_bool(
+      actions::kToggleGrid, sigc::mem_fun(*this, &MainWindow::action_toggle_grid), false);
+  snap_grid_action_ = add_action_bool(
+      actions::kSnapGrid, sigc::mem_fun(*this, &MainWindow::action_snap_grid), false);
   cut_action_ = add_action(actions::kCut, sigc::mem_fun(*this, &MainWindow::action_cut));
   copy_action_ = add_action(actions::kCopy, sigc::mem_fun(*this, &MainWindow::action_copy));
   copy_merged_action_ = add_action(actions::kCopyMerged, sigc::mem_fun(*this, &MainWindow::action_copy_merged));
@@ -161,8 +166,10 @@ MainWindow::MainWindow() {
   add_action(actions::kNewScreenshot, sigc::mem_fun(*this, &MainWindow::action_new_screenshot));
   add_action(actions::kSaveWebp, sigc::mem_fun(*this, &MainWindow::action_save_webp));
   add_action(actions::kSaveIco, sigc::mem_fun(*this, &MainWindow::action_save_ico));
-  add_action(actions::kFatbits, sigc::mem_fun(*this, &MainWindow::action_fatbits));
-  add_action(actions::kPixelPerfect, sigc::mem_fun(*this, &MainWindow::action_pixel_perfect));
+  fatbits_action_ = add_action_bool(
+      actions::kFatbits, sigc::mem_fun(*this, &MainWindow::action_fatbits), false);
+  pixel_perfect_action_ = add_action_bool(
+      actions::kPixelPerfect, sigc::mem_fun(*this, &MainWindow::action_pixel_perfect), false);
   add_action(actions::kPerspective, sigc::mem_fun(*this, &MainWindow::action_perspective));
   delete_action_ = add_action(actions::kDelete, sigc::mem_fun(*this, &MainWindow::action_delete));
   duplicate_action_ = add_action(actions::kDuplicate, sigc::mem_fun(*this, &MainWindow::action_duplicate));
@@ -212,7 +219,8 @@ MainWindow::MainWindow() {
   add_action(actions::kEffectScanlines, sigc::mem_fun(*this, &MainWindow::action_effect_scanlines));
   repeat_action_ = add_action(actions::kRepeatEffect, sigc::mem_fun(*this, &MainWindow::action_repeat_effect));
   repeat_action_->set_enabled(false);
-  add_action(actions::kViewScanlines, sigc::mem_fun(*this, &MainWindow::action_view_scanlines));
+  scanlines_action_ = add_action_bool(
+      actions::kViewScanlines, sigc::mem_fun(*this, &MainWindow::action_view_scanlines), false);
   add_action(actions::kSaveGif, sigc::mem_fun(*this, &MainWindow::action_save_gif));
   add_action(actions::kBrushWorkshop, sigc::mem_fun(*this, &MainWindow::action_brush_workshop));
   add_action(actions::kSelectionExpand, sigc::mem_fun(*this, &MainWindow::action_selection_expand));
@@ -226,7 +234,8 @@ MainWindow::MainWindow() {
   add_action(actions::kPreferences, sigc::mem_fun(*this, &MainWindow::action_preferences));
   add_action(actions::kShortcuts, sigc::mem_fun(*this, &MainWindow::action_shortcuts));
   add_action(actions::kAbout, sigc::mem_fun(*this, &MainWindow::action_about));
-  add_action(actions::kFullscreen, sigc::mem_fun(*this, &MainWindow::action_fullscreen));
+  fullscreen_action_ = add_action_bool(
+      actions::kFullscreen, sigc::mem_fun(*this, &MainWindow::action_fullscreen), false);
   revert_action_ = add_action(actions::kRevert, sigc::mem_fun(*this, &MainWindow::action_revert));
   add_action("recent-none", []() {});
   add_action(actions::kClearRecent, [this]() {
@@ -278,7 +287,15 @@ MainWindow::MainWindow() {
   apply_preferences();
   bind_document();
   set_active_tool("pencil");
+  signal_window_state_event().connect([this](GdkEventWindowState* event) {
+    if (fullscreen_action_ && event != nullptr) {
+      const bool is_full = (event->new_window_state & GDK_WINDOW_STATE_FULLSCREEN) != 0;
+      fullscreen_action_->set_state(Glib::Variant<bool>::create(is_full));
+    }
+    return false;
+  });
   show_all();
+  sync_view_actions();
   // Keep initial focus on the canvas so single-letter tool shortcuts work
   // (editable widgets in docks must not steal first focus).
   canvas_.focus_canvas();
@@ -525,6 +542,7 @@ void MainWindow::build_ui() {
   canvas_.signal_fatbits_changed().connect([this](bool enabled) {
     prefs_.fatbits = enabled;
     prefs_.save();
+    sync_view_actions();
     show_status(enabled ? "FatBits preview on" : "FatBits preview off");
   });
 
@@ -1049,8 +1067,11 @@ bool MainWindow::on_key_press(GdkEventKey* event) {
     }
   }
   if (event->keyval == GDK_KEY_Return || event->keyval == GDK_KEY_KP_Enter) {
-    if (active_tool_ != nullptr && active_tool_->on_commit()) {
-      return true;
+    const bool shift = (event->state & GDK_SHIFT_MASK) != 0;
+    if (!(texting && shift)) {
+      if (active_tool_ != nullptr && active_tool_->on_commit()) {
+        return true;
+      }
     }
   }
   if (texting) {
@@ -1111,6 +1132,7 @@ bool MainWindow::on_key_release(GdkEventKey* event) {
 
 void MainWindow::on_toggle_right_dock() {
   right_sidebar_.set_visible(!right_sidebar_.get_visible());
+  sync_view_actions();
   // Dock show/hide changes the canvas pane size; force a resize pass then re-center.
   queue_resize();
   recenter_idle_conn_.disconnect();
@@ -1867,46 +1889,66 @@ std::string MainWindow::choose_open_path() {
       dialog.set_preview_widget_active(false);
     }
   });
+  auto add_ci_ext = [](const Glib::RefPtr<Gtk::FileFilter>& f, const char* ext) {
+    std::string pattern = "*.";
+    for (const char* p = ext; *p != '\0'; ++p) {
+      const char lo = static_cast<char>(std::tolower(static_cast<unsigned char>(*p)));
+      const char hi = static_cast<char>(std::toupper(static_cast<unsigned char>(*p)));
+      if (lo != hi) {
+        pattern += '[';
+        pattern += lo;
+        pattern += hi;
+        pattern += ']';
+      } else {
+        pattern += lo;
+      }
+    }
+    f->add_pattern(pattern);
+  };
   auto all = Gtk::FileFilter::create();
   all->set_name("Images");
-  all->add_pattern("*.ora");
-  all->add_pattern("*.png");
-  all->add_pattern("*.jpg");
-  all->add_pattern("*.jpeg");
-  all->add_pattern("*.bmp");
-  all->add_pattern("*.gif");
-  all->add_pattern("*.webp");
-  all->add_pattern("*.ico");
+  add_ci_ext(all, "ora");
+  add_ci_ext(all, "png");
+  add_ci_ext(all, "jpg");
+  add_ci_ext(all, "jpeg");
+  add_ci_ext(all, "bmp");
+  add_ci_ext(all, "gif");
+  add_ci_ext(all, "webp");
+  add_ci_ext(all, "ico");
   dialog.add_filter(all);
   auto ora = Gtk::FileFilter::create();
   ora->set_name("OpenRaster (*.ora)");
-  ora->add_pattern("*.ora");
+  add_ci_ext(ora, "ora");
   dialog.add_filter(ora);
   auto png = Gtk::FileFilter::create();
   png->set_name("PNG");
-  png->add_pattern("*.png");
+  add_ci_ext(png, "png");
   dialog.add_filter(png);
   auto jpeg = Gtk::FileFilter::create();
   jpeg->set_name("JPEG");
-  jpeg->add_pattern("*.jpg");
-  jpeg->add_pattern("*.jpeg");
+  add_ci_ext(jpeg, "jpg");
+  add_ci_ext(jpeg, "jpeg");
   dialog.add_filter(jpeg);
   auto bmp = Gtk::FileFilter::create();
   bmp->set_name("BMP");
-  bmp->add_pattern("*.bmp");
+  add_ci_ext(bmp, "bmp");
   dialog.add_filter(bmp);
   auto gif = Gtk::FileFilter::create();
   gif->set_name("GIF");
-  gif->add_pattern("*.gif");
+  add_ci_ext(gif, "gif");
   dialog.add_filter(gif);
   auto webp = Gtk::FileFilter::create();
   webp->set_name("WebP");
-  webp->add_pattern("*.webp");
+  add_ci_ext(webp, "webp");
   dialog.add_filter(webp);
   auto ico = Gtk::FileFilter::create();
   ico->set_name("ICO");
-  ico->add_pattern("*.ico");
+  add_ci_ext(ico, "ico");
   dialog.add_filter(ico);
+  auto any = Gtk::FileFilter::create();
+  any->set_name("All Files");
+  any->add_pattern("*");
+  dialog.add_filter(any);
   if (dialog.run() != Gtk::RESPONSE_ACCEPT) {
     return {};
   }
@@ -2260,11 +2302,13 @@ void MainWindow::action_zoom_fit() {
 
 void MainWindow::action_toggle_grid() {
   canvas_.set_grid_visible(!canvas_.grid_visible());
+  sync_view_actions();
   show_status(canvas_.grid_visible() ? "Grid on" : "Grid off");
 }
 
 void MainWindow::action_snap_grid() {
   grid_snap_ = !grid_snap_;
+  sync_view_actions();
   show_status(grid_snap_ ? "Snap to 8-pixel grid on" : "Snap to grid off");
 }
 
@@ -2517,6 +2561,10 @@ void MainWindow::action_clear() {
     report_blocked("Layer is locked");
     return;
   }
+  if (!document().layers().active_layer().visible()) {
+    report_blocked("Active layer is hidden");
+    return;
+  }
   if (!commit_live_edits()) {
     return;
   }
@@ -2726,6 +2774,10 @@ void MainWindow::apply_layer_effect(const char* name,
     report_blocked("Layer is locked");
     return;
   }
+  if (!document().layers().active_layer().visible()) {
+    report_blocked("Active layer is hidden");
+    return;
+  }
   if (!commit_live_edits()) {
     return;
   }
@@ -2815,6 +2867,10 @@ bool MainWindow::run_adjust_dialog(LivePreviewDialog& dialog, const char* name,
                                    const std::function<EffectPreview::EffectFn()>& build_effect) {
   if (document().active_locked()) {
     report_blocked("Layer is locked");
+    return false;
+  }
+  if (!document().layers().active_layer().visible()) {
+    report_blocked("Active layer is hidden");
     return false;
   }
   if (!commit_live_edits()) {
@@ -3258,6 +3314,10 @@ bool MainWindow::prepare_float_for_transform() {
     report_blocked("Layer is locked");
     return false;
   }
+  if (!document().layers().at(index).visible()) {
+    report_blocked("Active layer is hidden");
+    return false;
+  }
   if (!commit_live_edits()) {
     return false;
   }
@@ -3455,6 +3515,7 @@ void MainWindow::action_repeat_effect() {
 
 void MainWindow::action_view_scanlines() {
   canvas_.set_scanlines(!canvas_.scanlines());
+  sync_view_actions();
   show_status(canvas_.scanlines() ? "CRT scanlines on" : "CRT scanlines off");
 }
 
@@ -3485,6 +3546,37 @@ void MainWindow::apply_preferences() {
     workspace_.at(i).history().set_depth(prefs_.undo_limit);
     workspace_.at(i).history().set_byte_cap(suggested_undo_bytes());
   }
+  sync_view_actions();
+}
+
+void MainWindow::sync_view_actions() {
+  auto set_bool = [](const Glib::RefPtr<Gio::SimpleAction>& act, bool val) {
+    if (act) {
+      act->set_state(Glib::Variant<bool>::create(val));
+    }
+  };
+  set_bool(grid_action_, canvas_.grid_visible());
+  set_bool(fatbits_action_, canvas_.fatbits());
+  set_bool(pixel_perfect_action_, pixel_perfect_);
+  set_bool(snap_grid_action_, grid_snap_);
+  set_bool(right_dock_action_, right_sidebar_.get_visible());
+  set_bool(scanlines_action_, canvas_.scanlines());
+  const auto win = get_window();
+  const bool is_full =
+      win && (win->get_state() & Gdk::WINDOW_STATE_FULLSCREEN) != Gdk::WindowState(0);
+  set_bool(fullscreen_action_, is_full);
+}
+
+std::string MainWindow::export_filename_stem() {
+  std::string stem = "untitled";
+  if (document_ptr() != nullptr && !document().path().empty()) {
+    stem = Glib::path_get_basename(document().path());
+    const auto dot = stem.find_last_of('.');
+    if (dot != std::string::npos && dot > 0) {
+      stem = stem.substr(0, dot);
+    }
+  }
+  return stem;
 }
 
 void MainWindow::action_preferences() {
@@ -3508,6 +3600,11 @@ void MainWindow::action_shortcuts() {
   Gtk::Dialog dialog("Keyboard Shortcuts", *this, true);
   dialog.add_button("_Close", Gtk::RESPONSE_CLOSE);
   dialog.set_default_response(Gtk::RESPONSE_CLOSE);
+  dialog.set_default_size(640, 560);
+  dialog.set_resizable(true);
+  auto* scroll = Gtk::manage(new Gtk::ScrolledWindow());
+  scroll->set_policy(Gtk::POLICY_NEVER, Gtk::POLICY_AUTOMATIC);
+  scroll->set_shadow_type(Gtk::SHADOW_NONE);
   auto* grid = Gtk::manage(new Gtk::Grid());
   grid->set_row_spacing(4);
   grid->set_column_spacing(24);
@@ -3520,7 +3617,8 @@ void MainWindow::action_shortcuts() {
     grid->attach(*action, 0, i, 1, 1);
     grid->attach(*keys, 1, i, 1, 1);
   }
-  dialog.get_content_area()->pack_start(*grid, Gtk::PACK_SHRINK);
+  scroll->add(*grid);
+  dialog.get_content_area()->pack_start(*scroll, Gtk::PACK_EXPAND_WIDGET);
   dialog.show_all();
   dialog.run();
 }
@@ -3613,6 +3711,9 @@ void MainWindow::action_fullscreen() {
     unfullscreen();
   } else {
     fullscreen();
+  }
+  if (fullscreen_action_) {
+    fullscreen_action_->set_state(Glib::Variant<bool>::create(!is_full));
   }
 }
 
@@ -4063,8 +4164,10 @@ void MainWindow::action_new_screenshot() {
     whole.set_active(true);
     Gtk::SpinButton delay;
     delay.set_range(0, 10);
+    delay.set_increments(1, 5);
     delay.set_value(1);
     delay.set_digits(0);
+    delay.set_activates_default(true);
     auto* box = dialog.get_content_area();
     box->pack_start(whole, Gtk::PACK_SHRINK);
     box->pack_start(window, Gtk::PACK_SHRINK);
@@ -4188,31 +4291,54 @@ void MainWindow::action_save_webp() {
   Gtk::Dialog opts("Save as WebP", *this, true);
   opts.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
   opts.add_button("_Save", Gtk::RESPONSE_OK);
+  opts.set_default_response(Gtk::RESPONSE_OK);
+  auto* content = opts.get_content_area();
+  content->set_spacing(6);
+  content->set_border_width(8);
   Gtk::CheckButton lossless("Lossless");
-  lossless.set_active(true);
+  lossless.set_active(webp_lossless_);
+  Gtk::Box qrow(Gtk::ORIENTATION_HORIZONTAL, 8);
+  Gtk::Label qlabel("Quality:");
   Gtk::SpinButton quality;
   quality.set_range(1, 100);
-  quality.set_value(90);
-  opts.get_content_area()->pack_start(lossless, Gtk::PACK_SHRINK);
-  opts.get_content_area()->pack_start(quality, Gtk::PACK_SHRINK);
+  quality.set_increments(1, 10);
+  quality.set_digits(0);
+  quality.set_value(webp_quality_);
+  quality.set_activates_default(true);
+  qrow.pack_start(qlabel, Gtk::PACK_SHRINK);
+  qrow.pack_start(quality, Gtk::PACK_EXPAND_WIDGET);
+  auto sync_quality_sens = [&]() {
+    const bool lossy = !lossless.get_active();
+    qlabel.set_sensitive(lossy);
+    quality.set_sensitive(lossy);
+  };
+  lossless.signal_toggled().connect(sync_quality_sens);
+  sync_quality_sens();
+  content->pack_start(lossless, Gtk::PACK_SHRINK);
+  content->pack_start(qrow, Gtk::PACK_SHRINK);
   opts.show_all();
   if (opts.run() != Gtk::RESPONSE_OK) {
     return;
   }
+  quality.update();
   Gtk::FileChooserDialog dialog(*this, "Save as WebP", Gtk::FILE_CHOOSER_ACTION_SAVE);
   dialog.set_do_overwrite_confirmation(true);
   dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
   dialog.add_button("_Save", Gtk::RESPONSE_ACCEPT);
+  dialog.set_default_response(Gtk::RESPONSE_ACCEPT);
   auto filter = Gtk::FileFilter::create();
   filter->set_name("WebP image (*.webp)");
   filter->add_pattern("*.webp");
   dialog.add_filter(filter);
-  dialog.set_current_name("untitled.webp");
+  dialog.set_current_name(export_filename_stem() + ".webp");
   if (dialog.run() != Gtk::RESPONSE_ACCEPT) {
     return;
   }
   const std::string chosen = dialog.get_filename();
   std::string path = chosen;
+  if (path.empty()) {
+    return;
+  }
   if (format_from_path(path) != ImageFormat::Webp) {
     path += ".webp";
   }
@@ -4234,7 +4360,10 @@ void MainWindow::action_save_ico() {
   const SaveBinding binding(*this);
   Gtk::Dialog sizes_dialog("ICO sizes", *this, true);
   sizes_dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
-  sizes_dialog.add_button("_Continue", Gtk::RESPONSE_OK);
+  sizes_dialog.add_button("C_ontinue", Gtk::RESPONSE_OK);
+  sizes_dialog.set_default_response(Gtk::RESPONSE_OK);
+  sizes_dialog.get_content_area()->set_spacing(4);
+  sizes_dialog.get_content_area()->set_border_width(8);
   const int all_sizes[] = {16, 32, 48, 64, 128, 256};
   Gtk::CheckButton checks[6];
   const int src_edge = std::max(document().width(), document().height());
@@ -4267,16 +4396,20 @@ void MainWindow::action_save_ico() {
   dialog.set_do_overwrite_confirmation(true);
   dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
   dialog.add_button("_Save", Gtk::RESPONSE_ACCEPT);
+  dialog.set_default_response(Gtk::RESPONSE_ACCEPT);
   auto filter = Gtk::FileFilter::create();
   filter->set_name("Windows icon (*.ico)");
   filter->add_pattern("*.ico");
   dialog.add_filter(filter);
-  dialog.set_current_name("untitled.ico");
+  dialog.set_current_name(export_filename_stem() + ".ico");
   if (dialog.run() != Gtk::RESPONSE_ACCEPT) {
     return;
   }
   const std::string chosen = dialog.get_filename();
   std::string path = chosen;
+  if (path.empty()) {
+    return;
+  }
   if (format_from_path(path) != ImageFormat::Ico) {
     path += ".ico";
   }
@@ -4296,6 +4429,7 @@ void MainWindow::action_fatbits() {
   canvas_.set_fatbits(!canvas_.fatbits());
   prefs_.fatbits = canvas_.fatbits();
   prefs_.save();
+  sync_view_actions();
   show_status(canvas_.fatbits() ? "FatBits preview on" : "FatBits preview off");
 }
 
@@ -4303,6 +4437,7 @@ void MainWindow::action_pixel_perfect() {
   pixel_perfect_ = !pixel_perfect_;
   prefs_.pixel_perfect = pixel_perfect_;
   prefs_.save();
+  sync_view_actions();
   show_status(pixel_perfect_ ? "Pixel-perfect pencil on" : "Pixel-perfect pencil off");
 }
 
@@ -4328,18 +4463,28 @@ void MainWindow::action_perspective() {
   } else if (document().active_locked()) {
     report_blocked("Layer is locked");
     return;
+  } else if (!document().layers().active_layer().visible()) {
+    report_blocked("Active layer is hidden");
+    return;
   }
   Gtk::Dialog dialog("Perspective Warp", *this, true);
   dialog.add_button("_Cancel", Gtk::RESPONSE_CANCEL);
   dialog.add_button("_OK", Gtk::RESPONSE_OK);
+  dialog.set_default_response(Gtk::RESPONSE_OK);
   Gtk::SpinButton spins[8];
   const int defaults[8] = {origin_x, origin_y, origin_x + src_w, origin_y,
                            origin_x + src_w, origin_y + src_h, origin_x, origin_y + src_h};
   auto* grid = Gtk::manage(new Gtk::Grid());
+  grid->set_row_spacing(6);
+  grid->set_column_spacing(8);
+  grid->set_border_width(8);
   const char* labels[8] = {"NW X", "NW Y", "NE X", "NE Y", "SE X", "SE Y", "SW X", "SW Y"};
   for (int i = 0; i < 8; ++i) {
     spins[i].set_range(-kHardMaxSide, kHardMaxSide * 2);
+    spins[i].set_increments(1, 10);
+    spins[i].set_digits(0);
     spins[i].set_value(defaults[i]);
+    spins[i].set_activates_default(true);
     grid->attach(*Gtk::manage(new Gtk::Label(labels[i])), 0, i, 1, 1);
     grid->attach(spins[i], 1, i, 1, 1);
   }
@@ -4351,6 +4496,9 @@ void MainWindow::action_perspective() {
       canvas_.invalidate_all();
     }
     return;
+  }
+  for (int i = 0; i < 8; ++i) {
+    spins[i].update();
   }
   Quad quad;
   for (int i = 0; i < 4; ++i) {

@@ -1,3 +1,29 @@
+lunduke-paint (1.1.0-7) unstable; urgency=medium
+
+  * Fix Speech Bubble live tail placement, shrink ghost trails, offset-layer
+    cancel invalidation, and locked-layer preview cleanup (H1).
+  * Preserve Text tool Pixel 5x7 / 8x8, aliased, and 1px/2px outline options
+    in begin_box() and keep outline color synced on background changes (H2).
+  * Add set_increments() to all 12 SpinButtons in Pixelate, Number Stamp,
+    New from Screenshot, Save as WebP, and Perspective Warp (H3).
+  * Block destructive drawing, text, clear, and layer effects on hidden layers
+    with a clear "Active layer is hidden" hint (M1).
+  * Wrap Help -> Keyboard Shortcuts in a Gtk::ScrolledWindow sized to fit
+    1280x800 screens cleanly (M2).
+  * Make File -> Open image filters case-insensitive and add an All Files
+    fallback filter (M3).
+  * Deselect the ColorsPanel preset dropdown after Load/Extract Palette so
+    re-selecting "LCOS default" immediately restores the default palette (M4).
+  * Register all 7 View menu toggle actions with add_action_bool() and keep
+    their checkmarks synced with shortcuts, preferences, FatBits close, and
+    fullscreen state (M5).
+  * Polish Save as WebP / Save as ICO dialogs (fix duplicate _C mnemonic,
+    label and disable WebP quality when lossless, default to document stem,
+    guard empty paths), add Shift+Enter newline in Text tool, and polish
+    Perspective Warp grid padding / default Enter / spin update() (L1-L3).
+
+ -- Lunduke Journal <bryan@lunduke.com>  Sun, 27 Dec 2026 15:30:00 -0600
+
 lunduke-paint (1.1.0-6) unstable; urgency=medium
 
   * Keep the window busy for the whole File -> New from Screenshot countdown

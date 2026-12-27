@@ -62,6 +62,8 @@ Gtk::Widget* PixelateTool::options_widget() {
     rlabel->set_halign(Gtk::ALIGN_START);
     auto* rspin = Gtk::manage(new Gtk::SpinButton());
     rspin->set_range(2, 64);
+    rspin->set_increments(1, 4);
+    rspin->set_digits(0);
     rspin->set_value(radius_);
     configure_rail_spin(*rspin);
     rspin->signal_value_changed().connect([this, rspin]() { radius_ = rspin->get_value_as_int(); });
@@ -69,6 +71,8 @@ Gtk::Widget* PixelateTool::options_widget() {
     blabel->set_halign(Gtk::ALIGN_START);
     auto* bspin = Gtk::manage(new Gtk::SpinButton());
     bspin->set_range(2, 32);
+    bspin->set_increments(1, 4);
+    bspin->set_digits(0);
     bspin->set_value(block_);
     configure_rail_spin(*bspin);
     bspin->signal_value_changed().connect([this, bspin]() { block_ = bspin->get_value_as_int(); });
@@ -199,6 +203,8 @@ Gtk::Widget* StampTool::options_widget() {
     });
     auto* spin = Gtk::manage(new Gtk::SpinButton());
     spin->set_range(6, 48);
+    spin->set_increments(1, 4);
+    spin->set_digits(0);
     spin->set_value(radius_);
     configure_rail_spin(*spin);
     spin->signal_value_changed().connect([this, spin]() { radius_ = spin->get_value_as_int(); });
@@ -351,8 +357,9 @@ void SpeechBubbleTool::on_cancel() {
   drawing_ = false;
   placing_tail_ = false;
   if (host_ != nullptr) {
+    const Layer& active = preview_layer_ref();
     host_->document().layers().clear_tool_layer();
-    host_->invalidate_canvas(dirty_);
+    host_->invalidate_canvas(layer_dirty_to_canvas(active, dirty_));
   }
   dirty_ = {};
   clear_preview_overlay();
@@ -366,12 +373,13 @@ bool SpeechBubbleTool::on_commit() {
 }
 
 void SpeechBubbleTool::preview(int x1, int y1) {
-  if (host_ == nullptr || !drawing_) {
+  if (host_ == nullptr || (!drawing_ && !placing_tail_)) {
     return;
   }
   const Layer& active = preview_layer_ref();
   Layer& tool = host_->document().layers().tool_layer();
-  restore_shape_preview(tool, active, dirty_);
+  const Rect previous = dirty_;
+  restore_shape_preview(tool, active, previous);
   x1_ = x1;
   y1_ = y1;
   const int left = std::min(x0_, x1_);
@@ -390,15 +398,23 @@ void SpeechBubbleTool::preview(int x1, int y1) {
                      &stroke);
   clip_rect_to_selection(tool, active, stroke, host_->document().selection());
   dirty_ = stroke;
-  host_->invalidate_canvas(layer_dirty_to_canvas(active, stroke));
+  host_->invalidate_canvas(layer_dirty_to_canvas(active, rect_union(previous, stroke)));
 }
 
 bool SpeechBubbleTool::finish() {
   if (host_ == nullptr) {
     drawing_ = false;
+    placing_tail_ = false;
+    dirty_ = {};
     return false;
   }
   const bool ok = commit_preview("Speech bubble", dirty_);
+  if (!ok) {
+    const Layer& active = preview_layer_ref();
+    host_->document().layers().clear_tool_layer();
+    host_->invalidate_canvas(layer_dirty_to_canvas(active, dirty_));
+    clear_preview_overlay();
+  }
   drawing_ = false;
   placing_tail_ = false;
   dirty_ = {};

@@ -273,10 +273,12 @@ void TextTool::on_document_changed() {
     return;
   }
   const Color color = stroke_color(button_);
-  if (color == state_.color) {
+  const Color outline = host_->document().background();
+  if (color == state_.color && outline == state_.outline) {
     return;
   }
   state_.color = color;
+  state_.outline = outline;
   rebuild_pixels();
   invalidate_box(state_.box);
 }
@@ -332,7 +334,11 @@ void TextTool::begin_box(int x, int y, unsigned button) {
   state_.size_pt = std::max(1, size_pt_);
   state_.bold = bold_;
   state_.italic = italic_;
+  state_.aliased = aliased_ || !pixel_font_.empty();
+  state_.outline_px = outline_px_;
+  state_.pixel_font = pixel_font_;
   state_.color = stroke_color(button_);
+  state_.outline = host_->document().background();
   state_.text.clear();
   state_.cursor = 0;
   TextBoxMetrics probe;
@@ -346,7 +352,7 @@ void TextTool::begin_box(int x, int y, unsigned button) {
   start_blink();
   sync_overlay();
   invalidate_box(state_.box);
-  host_->show_status_hint("Text: type in the box; click away or Enter to stamp");
+  host_->show_status_hint("Text: type in the box; Shift+Enter for newline; Enter or click away to stamp");
 }
 
 void TextTool::sync_overlay() {
@@ -446,6 +452,14 @@ bool TextTool::on_key(unsigned keyval, unsigned modifiers, const std::string& te
     case GDK_KEY_KP_End:
       text_box_move_line_end(state_);
       break;
+    case GDK_KEY_Return:
+    case GDK_KEY_KP_Enter:
+      if ((modifiers & Modifier::Shift) != 0) {
+        text_box_insert(state_, "\n");
+        edited = true;
+        break;
+      }
+      return false;
     default:
       if (text.empty() || static_cast<unsigned char>(text[0]) < 0x20) {
         return true;
@@ -542,6 +556,10 @@ bool TextTool::on_commit() {
   // Leave the box up when the layer is locked so Cancel on quit can keep it.
   if (host_->document().active_locked()) {
     host_->document().notify_blocked("Unlock the layer to place the text");
+    return false;
+  }
+  if (!host_->document().layers().active_layer().visible()) {
+    host_->document().notify_blocked("Active layer is hidden");
     return false;
   }
   if (!commit_text_box(host_->document(), state_)) {

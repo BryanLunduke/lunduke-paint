@@ -750,3 +750,18 @@ test_qa_110_6 = executable(
   install: false,
 )
 test('qa_110_6', test_qa_110_6, timeout: 120)
+
+# 1.1.0-7 QA round 3 regression tests (Speech Bubble tail/cancel/lock, Text
+# Pixel/Outline & Shift+Enter, Pixelate/Stamp spinbuttons, hidden-layer block,
+# case-insensitive Open filters, ColorsPanel preset re-selection).
+test_qa_110_7 = executable(
+  'test_qa_110_7',
+  files('tests/test_qa_110_7.cpp'),
+  lunduke_paint_app_sources,
+  lunduke_paint_resources,
+  include_directories: lunduke_paint_inc,
+  link_with: lunduke_paint_core,
+  dependencies: [gtkmm_dep, cairomm_dep, gdkpixbuf_dep, pangocairo_dep, glib_dep, x11_dep],
+  install: false,
+)
+test('qa_110_7', test_qa_110_7, timeout: 120)
